@@ -22,7 +22,9 @@ class MusicDiscoveryTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
         Http::preventStrayRequests();
+        config(['services.spotify.client_id' => 'test-client']);
     }
 
     public function test_discovery_works_without_spotify_or_a_listener_cookie(): void
