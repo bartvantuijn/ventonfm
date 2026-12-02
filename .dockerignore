@@ -1,0 +1,17 @@
+.git
+.github
+.env*
+!.env.example
+docs
+node_modules
+public/build
+public/hot
+public/storage
+screenshots
+tests
+vendor
+.idea
+bootstrap/cache/*.php
+database/*.sqlite*
+storage/**
+!storage/**/.gitignore

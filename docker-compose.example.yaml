@@ -1,0 +1,44 @@
+services:
+  ventonfm:
+    container_name: ventonfm
+    image: ghcr.io/bartvantuijn/ventonfm:latest
+    restart: unless-stopped
+    ports:
+      - "6687:6687"
+    networks:
+      - ventonfm
+    environment:
+      APP_NAME: VentonFM
+      APP_ENV: local
+      APP_DEBUG: false
+      APP_URL: http://127.0.0.1:6687
+      APP_LOCALE: en
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ventonfm_database
+      DB_USERNAME: ventonfm_user
+      DB_PASSWORD: ventonfm_password
+      SESSION_ENCRYPT: true
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_ENCRYPTION_KEY: ${SPOTIFY_ENCRYPTION_KEY:-}
+      SPOTIFY_REDIRECT_URI: http://127.0.0.1:6687/spotify/callback
+    volumes:
+      - ./ventonfm-data/uploads:/srv/www/storage/app/public
+
+  postgres:
+    container_name: postgres
+    image: postgres:16
+    restart: unless-stopped
+    networks:
+      - ventonfm
+    environment:
+      POSTGRES_DB: ventonfm_database
+      POSTGRES_USER: ventonfm_user
+      POSTGRES_PASSWORD: ventonfm_password
+    volumes:
+      - ./postgres-data:/var/lib/postgresql/data
+
+networks:
+  ventonfm:
+    driver: bridge
