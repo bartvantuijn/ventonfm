@@ -30,6 +30,7 @@ class MusicDiscoveryService
                 'recording_mbid' => $recording['id'],
                 'artist_mbid' => $recording['artist-credit'][0]['artist']['id'] ?? null,
                 'title' => $recording['title'],
+                'cover_url' => $this->coverUrl($recording['releases'][0]['id'] ?? null),
                 'artist' => collect($recording['artist-credit'] ?? [])
                     ->map(fn (array $credit): string => ($credit['name'] ?? $credit['artist']['name'] ?? '') . ($credit['joinphrase'] ?? ''))
                     ->implode(''),
@@ -57,11 +58,12 @@ class MusicDiscoveryService
     {
         $candidates = [];
         $error = null;
-        $excluded = array_merge($excluded, array_column($seeds, 'recording_mbid'));
+        $excluded = array_filter(array_merge($excluded, array_column($seeds, 'recording_mbid')));
+        $seedCounts = [];
 
         foreach ($seeds as $seed) {
             try {
-                $recordings = $this->get('https://labs.api.listenbrainz.org/similar-recordings/json', [
+                $recordings = empty($seed['recording_mbid']) ? [] : $this->get('https://labs.api.listenbrainz.org/similar-recordings/json', [
                     'recording_mbids' => $seed['recording_mbid'],
                     'algorithm' => 'session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30_top_n_listeners_1000',
                 ]);
@@ -86,15 +88,48 @@ class MusicDiscoveryService
                     'artist_mbid' => $recording['artist_credit_mbids'][0] ?? null,
                     'title' => $recording['recording_name'],
                     'artist' => $recording['artist_credit_name'],
-                    'cover_url' => ! empty($recording['caa_release_mbid']) && Str::isUuid($recording['caa_release_mbid'])
-                        ? 'https://coverartarchive.org/release/' . $recording['caa_release_mbid'] . '/front-250' : null,
+                    'cover_url' => $this->coverUrl($recording['caa_release_mbid'] ?? null),
                     'score' => 0,
                     'seeds' => [],
                 ];
 
                 // Normalise each source so popular recordings do not outweigh other favourites.
                 $candidates[$recordingId]['score'] += $seed['weight'] * $recording['score'] / $highestScore;
-                $candidates[$recordingId]['seeds'][] = $seed['title'] . ' — ' . $seed['artist'];
+                $label = $seed['title'] . ' — ' . $seed['artist'];
+                $candidates[$recordingId]['seeds'][] = $label;
+                $seedCounts[$label] = ($seedCounts[$label] ?? 0) + 1;
+            }
+        }
+
+        // Supplement sparse recording matches with related artists, keeping direct matches stronger.
+        $fallbackSeeds = collect($seeds)->filter(fn (array $seed): bool => ($seedCounts[$seed['title'] . ' — ' . $seed['artist']] ?? 0) < 10)
+            ->sortBy(fn (array $seed): int => $seedCounts[$seed['title'] . ' — ' . $seed['artist']] ?? 0)
+            ->unique(fn (array $seed): string => mb_strtolower($seed['artist']));
+        $fallbackCount = 0;
+
+        foreach ($fallbackSeeds as $seed) {
+            try {
+                $related = array_diff_key($this->getArtistRecommendations($seed), array_fill_keys($excluded, true));
+
+                if ($related) {
+                    $fallbackCount++;
+                }
+
+                foreach ($related as $recordingId => $track) {
+                    $candidates[$recordingId] ??= [...$track, 'score' => 0, 'seeds' => []];
+                    $label = $seed['title'] . ' — ' . $seed['artist'];
+
+                    if (! in_array($label, $candidates[$recordingId]['seeds'], true)) {
+                        $candidates[$recordingId]['score'] += 0.15 * $seed['weight'];
+                        $candidates[$recordingId]['seeds'][] = $label;
+                    }
+                }
+            } catch (ConnectionException | RequestException | LockTimeoutException $exception) {
+                $error = $exception;
+            }
+
+            if ($fallbackCount === 3) {
+                break;
             }
         }
 
@@ -113,6 +148,70 @@ class MusicDiscoveryService
         $spotifyId = collect($recordings)->firstWhere('recording_mbid', $recordingId)['spotify_track_ids'][0] ?? null;
 
         return is_string($spotifyId) && preg_match('/^[A-Za-z0-9]{22}$/', $spotifyId) ? $spotifyId : null;
+    }
+
+    public function getRecordings(array $recordingIds): array
+    {
+        $recordings = [];
+
+        foreach (array_chunk(array_values(array_unique($recordingIds)), 25) as $batch) {
+            $metadata = $this->get('https://api.listenbrainz.org/1/metadata/recording/', [
+                'recording_mbids' => implode(',', $batch),
+                'inc' => 'artist release',
+            ]);
+
+            foreach ($metadata as $id => $recording) {
+                if (! Str::isUuid($id) || empty($recording['recording']['name']) || empty($recording['artist']['name'])) {
+                    continue;
+                }
+
+                $recordings[$id] = [
+                    'recording_mbid' => $id,
+                    'artist_mbid' => $recording['artist']['artists'][0]['artist_mbid'] ?? null,
+                    'title' => $recording['recording']['name'],
+                    'artist' => $recording['artist']['name'],
+                    'primary_artist' => $recording['artist']['artists'][0]['name'] ?? $recording['artist']['name'],
+                    'cover_url' => $this->coverUrl($recording['release']['caa_release_mbid'] ?? null),
+                ];
+            }
+        }
+
+        return $recordings;
+    }
+
+    private function getArtistRecommendations(array $seed): array
+    {
+        $artistId = $seed['artist_mbid'] ?? null;
+
+        if (! $artistId) {
+            $artists = $this->get('https://musicbrainz.org/ws/2/artist/', [
+                'query' => 'artist:"' . addcslashes($seed['artist'], '\\"') . '"',
+                'fmt' => 'json',
+                'limit' => 5,
+            ]);
+            $artistId = collect($artists['artists'] ?? [])->first(fn (array $artist): bool => mb_strtolower($artist['name']) === mb_strtolower($seed['artist'])
+                || collect($artist['aliases'] ?? [])->contains(fn (array $alias): bool => mb_strtolower($alias['name']) === mb_strtolower($seed['artist'])))['id'] ?? null;
+        }
+
+        if (! $artistId) {
+            return [];
+        }
+
+        $radio = $this->get('https://api.listenbrainz.org/1/lb-radio/artist/' . $artistId, [
+            'mode' => 'medium',
+            'max_similar_artists' => 8,
+            'max_recordings_per_artist' => 6,
+            'pop_begin' => 0,
+            'pop_end' => 80,
+        ]);
+        $recordingIds = collect($radio)->flatten(1)->pluck('recording_mbid')->filter()->unique()->take(40)->all();
+
+        return $this->getRecordings($recordingIds);
+    }
+
+    private function coverUrl(?string $releaseId): ?string
+    {
+        return Str::isUuid($releaseId ?? '') ? 'https://coverartarchive.org/release/' . $releaseId . '/front-250' : null;
     }
 
     private function get(string $url, array $query): array

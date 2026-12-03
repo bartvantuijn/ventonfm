@@ -21,11 +21,11 @@ class DiscoveryController extends Controller
     public function index(Request $request, MusicDiscoveryService $music, SpotifyService $spotify): View | string
     {
         $pool = Cache::get('discovery.pool');
+        $fragment = $request->ajax() && ! $request->header('X-VentonFM-Navigation');
 
         // Open the page before fetching a new batch from external services.
-        if (! $pool && ! $request->ajax() && ! $request->boolean('load')) {
+        if (! $pool && ! $fragment && ! $request->boolean('load')) {
             return view('discovery', [
-                'playbackEnabled' => $spotify->hasPlaybackAccess(),
                 'loading' => true,
                 'error' => null,
             ]);
@@ -70,15 +70,37 @@ class DiscoveryController extends Controller
                 && $knownTrack['artist'] !== '' && str_contains(mb_strtolower($track['artist']), $knownTrack['artist']));
         });
 
-        // Keep a batch varied, even when several starting tracks share an artist.
+        // Alternate starting tracks so one well-covered favourite cannot fill the whole list.
+        $suggestions = $suggestions->unique(fn (array $track): string => TrackFeedback::getTrackKey($track['title'], $track['artist']))->values();
+        $seedNames = $suggestions->pluck('seeds')->flatten()->unique();
+        $selected = collect();
         $artistCounts = [];
-        $suggestions = $suggestions->unique(fn (array $track): string => TrackFeedback::getTrackKey($track['title'], $track['artist']))
-            ->filter(function (array $track) use (&$artistCounts): bool {
-                $artist = mb_strtolower($track['primary_artist'] ?? $track['artist']);
-                $artistCounts[$artist] = ($artistCounts[$artist] ?? 0) + 1;
 
-                return $artistCounts[$artist] <= 2;
-            })->take(10)->values();
+        while ($selected->count() < 10) {
+            $previousCount = $selected->count();
+
+            foreach ($seedNames as $seed) {
+                $track = $suggestions->first(fn (array $track): bool => in_array($seed, $track['seeds'], true)
+                    && ! $selected->contains('recording_mbid', $track['recording_mbid'])
+                    && ($artistCounts[mb_strtolower($track['primary_artist'] ?? $track['artist'])] ?? 0) < 2);
+
+                if ($track) {
+                    $selected->push([...$track, 'inspired_by' => $seed]);
+                    $artist = mb_strtolower($track['primary_artist'] ?? $track['artist']);
+                    $artistCounts[$artist] = ($artistCounts[$artist] ?? 0) + 1;
+                }
+
+                if ($selected->count() === 10) {
+                    break;
+                }
+            }
+
+            if ($selected->count() === $previousCount) {
+                break;
+            }
+        }
+
+        $suggestions = $selected;
 
         // Refill an exhausted cached batch once.
         if ($suggestions->isEmpty() && $wasCached && $tracks) {
@@ -89,14 +111,13 @@ class DiscoveryController extends Controller
 
         $view = view('discovery', [
             'tracks' => $suggestions,
-            'playbackEnabled' => $spotify->hasPlaybackAccess(),
             'liked' => $liked,
             'error' => $error,
             'hasSeeds' => $pool['has_seeds'],
             'connected' => $connected,
         ]);
 
-        return $request->ajax() ? $view->fragment('suggestions') : $view;
+        return $fragment ? $view->fragment('suggestions') : $view;
     }
 
     public function refresh(): RedirectResponse
@@ -125,6 +146,26 @@ class DiscoveryController extends Controller
 
         $liked = TrackFeedback::where('feedback', 'liked')->latest('updated_at')->get();
 
+        // Enrich existing likes in a batch; missing artwork must not prevent listening.
+        $recordingIds = $liked->whereNull('cover_url')->pluck('recording_mbid')->filter()->take(20)->all();
+
+        if ($recordingIds) {
+            try {
+                $metadata = $music->getRecordings($recordingIds);
+
+                foreach ($liked as $track) {
+                    $cover = $metadata[$track->recording_mbid]['cover_url'] ?? null;
+
+                    if (! $track->cover_url && $cover) {
+                        $track->timestamps = false;
+                        $track->update(['cover_url' => $cover]);
+                    }
+                }
+            } catch (ConnectionException | RequestException | LockTimeoutException) {
+                // Artwork is optional; the library remains usable when its source is unavailable.
+            }
+        }
+
         return view('likes', [
             'results' => $results,
             'liked' => $liked,
@@ -138,6 +179,7 @@ class DiscoveryController extends Controller
             'recording_mbid' => ['nullable', 'uuid', 'required_without:spotify_id'],
             'spotify_id' => ['nullable', 'regex:/^[A-Za-z0-9]{22}$/', 'required_without:recording_mbid'],
             'artist_mbid' => ['nullable', 'uuid'],
+            'cover_url' => ['nullable', 'url:https', 'max:2048'],
             'title' => ['required', 'string', 'max:2000'],
             'artist' => ['required', 'string', 'max:2000'],
             'feedback' => ['required', 'in:liked,disliked,skipped,remove'],
@@ -174,6 +216,7 @@ class DiscoveryController extends Controller
             'recording_mbid' => $track->recording_mbid,
             'weight' => 2,
         ])->toBase();
+        $spotifyTracks = collect();
         $known = [];
         $error = null;
 
@@ -199,7 +242,7 @@ class DiscoveryController extends Controller
                     Cache::put('discovery.spotify', $listening, now()->addMinutes(10));
                 }
 
-                $startingTracks = $startingTracks->merge($listening['tracks']);
+                $spotifyTracks = collect($listening['tracks']);
                 $known = collect($listening['tracks'])->map(fn (array $track): array => [
                     'title' => mb_strtolower($track['title']),
                     'artist' => mb_strtolower($track['artist']),
@@ -210,29 +253,30 @@ class DiscoveryController extends Controller
         }
 
         // Combine explicit likes and repeated listening without favouring a single artist.
-        $startingTracks = $startingTracks->merge(ListeningEvent::getStartingTracks())
+        $startingTracks = collect([$startingTracks, $spotifyTracks, ListeningEvent::getStartingTracks()])
+            ->flatMap(fn (Collection $tracks): Collection => $tracks->values()->map(fn (array $track, int $rank): array => [...$track, 'rank' => $rank]))
             ->groupBy(fn (array $track): string => TrackFeedback::getTrackKey($track['title'], $track['artist']))
             ->map(fn (Collection $tracks): array => [
                 ...$tracks->first(),
                 'weight' => $tracks->sum('weight'),
+                'rank' => $tracks->min('rank'),
             ])
-            ->sortByDesc('weight');
+            ->sortBy('rank');
         $artistCounts = [];
         $startingTracks = $startingTracks->filter(function (array $track) use (&$artistCounts): bool {
             $artist = mb_strtolower($track['artist']);
             $artistCounts[$artist] = ($artistCounts[$artist] ?? 0) + 1;
 
             return $artistCounts[$artist] <= 2;
-        })->take(5);
+        })->take(12);
         $seeds = [];
 
         foreach ($startingTracks as $track) {
             try {
                 $recordingId = $track['recording_mbid'] ?? $music->findRecording($track['title'], $track['artist'])['recording_mbid'] ?? null;
 
-                if ($recordingId) {
-                    $seeds[] = [...$track, 'recording_mbid' => $recordingId];
-                }
+                unset($track['rank']);
+                $seeds[] = [...$track, 'recording_mbid' => $recordingId];
             } catch (ConnectionException | RequestException | LockTimeoutException) {
                 $error = 'Some favourite tracks could not be matched. Other starting points can still be used.';
             }
