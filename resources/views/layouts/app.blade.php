@@ -8,7 +8,7 @@
         <title>VentonFM</title>
         @vite(['resources/css/app.css', 'resources/js/app.js', 'resources/js/jquery.js', 'resources/js/main.js'])
     </head>
-    <body @class(['with-player' => request()->routeIs('discovery')])>
+    <body class="with-player">
         <header class="header">
             <a class="brand" href="{{ route('dashboard') }}"><img src="{{ asset('images/logo.svg') }}" alt="VentonFM" width="110" height="21"></a>
             <nav class="main-nav" aria-label="Main navigation">
@@ -32,8 +32,11 @@
                 <p class="notice notice-error" role="alert">{{ $message }}</p>
             @endif
 
+            <p id="page-status" class="hint" role="status"></p>
             @yield('content')
         </main>
+
+        @include('partials.player')
 
         <footer>
             <span>VentonFM · Music discovery, on your terms.</span>

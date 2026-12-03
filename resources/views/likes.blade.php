@@ -22,10 +22,7 @@
         @if ($results)
             <ul class="results search-results">
                 @foreach ($results as $track)
-                    <li>
-                        <div class="result-title"><strong>{{ $track['title'] }}</strong><span class="hint">{{ $track['artist'] }}</span></div>
-                        @include('partials.track-feedback')
-                    </li>
+                    @include('partials.track', ['discover' => false])
                 @endforeach
             </ul>
         @elseif (request()->filled('q') && ! $error)
@@ -40,10 +37,7 @@
         @else
             <ul class="results">
                 @foreach ($liked as $track)
-                    <li>
-                        <div class="result-title"><strong>{{ $track->title }}</strong><span class="hint">{{ $track->artist }}</span></div>
-                        @include('partials.track-feedback')
-                    </li>
+                    @include('partials.track', ['discover' => false])
                 @endforeach
             </ul>
         @endif

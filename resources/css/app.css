@@ -102,6 +102,9 @@ footer a { color: var(--muted); }
 [hidden] { display: none !important; }
 .discovery-results { margin-top: 36px; }
 .discovery-results .hint { margin-top: 4px; }
+.track-title { padding: 0; border: 0; color: var(--text); background: none; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.track-title:hover { color: var(--accent); text-decoration: underline; }
+.track-title:disabled { cursor: wait; }
 .track-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .with-player { padding-bottom: 150px; }
 .music-player { position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; padding: 18px 0; border-top: 1px solid var(--line); background: var(--surface); }

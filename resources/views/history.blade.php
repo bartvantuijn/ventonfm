@@ -12,7 +12,7 @@
     <section class="track-search" aria-labelledby="import-heading">
         <h2 id="import-heading">Import your Spotify history</h2>
         <p class="hint">Choose your Extended Streaming History ZIP, up to 25 MB. You can upload it again later; existing listens are skipped.</p>
-        <form class="search-form" method="POST" action="{{ route('history.store') }}" enctype="multipart/form-data">
+        <form class="search-form" method="POST" action="{{ route('history.store') }}" enctype="multipart/form-data" data-navigation-url="{{ route('history') }}">
             @csrf
             <div>
                 <label for="history">Spotify ZIP export</label>

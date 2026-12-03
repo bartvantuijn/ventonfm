@@ -366,7 +366,7 @@ class MusicDiscoveryTest extends TestCase
             self::RECORDING => ['recording' => ['name' => 'Example track'], 'artist' => ['name' => 'Example artist'], 'release' => ['caa_release_mbid' => self::ARTIST]],
         ])]);
         $url = 'https://coverartarchive.org/release/' . self::ARTIST . '/front-250';
-        $this->get('/likes')->assertOk();
+        $this->get('/likes')->assertOk()->assertSee($url)->assertSee('class="track-title track-play"', false);
         $this->assertSame($url, $track->fresh()->cover_url);
         $this->assertTrue($track->fresh()->updated_at->equalTo($updated));
         $this->assertSame('liked', $track->fresh()->feedback);

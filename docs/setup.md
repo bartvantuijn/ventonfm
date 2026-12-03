@@ -201,9 +201,11 @@ Suggestions are kept for up to 30 minutes. Use **Refresh suggestions** to apply 
 
 For full playback, enable **Web Playback SDK** alongside **Web API** in your Spotify app settings. You need Spotify Premium and a browser that supports encrypted media. Use HTTPS on your server; loopback addresses such as `http://127.0.0.1:6687` work locally.
 
-Click **Enable playback** on Discover and approve Spotify's additional permissions. Playback access belongs to that browser session; the installation-wide connection for listening data remains available independently. If your browser blocks autoplay, press **Play** again. Playback uses Spotify's official Web Playback SDK; VentonFM does not download or analyse Spotify audio.
+Click **Enable playback** in the player and approve Spotify's additional permissions. Playback access belongs to that browser session; the installation-wide connection for listening data remains available independently. If your browser blocks autoplay, press **Play** again. Playback uses Spotify's official Web Playback SDK; VentonFM does not download or analyse Spotify audio.
 
-Discover shows up to ten suggestions, with at most two per artist. ListenBrainz's experimental recording similarity uses shared listening patterns, rather than audio features such as tempo or instrumentation. Likes and repeated, recent listens influence the starting tracks; suggestions supported by several favourites rank higher. Mapping to Spotify depends on available recording identifiers, so some suggestions may only be available through their Spotify search link.
+The same player is available on every page. Click a track title or **Play** to listen; navigation, search and feedback keep playback running. Liked tracks, search results and Spotify tracks share the same layout, and artwork is saved with your likes.
+
+Discover alternates between starting tracks and shows up to ten suggestions, with at most two per artist. Spotify listening, imported history and local likes each have room in the starting selection. Sparse recording matches are supplemented with related artists; coverage still depends on the external sources. ListenBrainz's experimental recording similarity uses shared listening patterns, rather than audio features such as tempo or instrumentation. Likes and repeated, recent listens influence the starting tracks; suggestions supported by several favourites rank higher. Mapping to Spotify depends on available recording identifiers, so some suggestions may only be available through their Spotify search link.
 
 ### Listening history
 

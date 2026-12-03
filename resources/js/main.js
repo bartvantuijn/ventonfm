@@ -1,13 +1,11 @@
 import './jquery';
 
 $(document).ready(function () {
-    const $discovery = $('#discovery-results');
-
-    if (! $discovery.length) {
-        return;
-    }
+    let navigation;
 
     function loadSuggestions() {
+        const $discovery = $('#discovery-results');
+
         return $.get($discovery.data('url') || window.location.pathname)
             .done(function (html) {
                 $discovery.html(html);
@@ -15,7 +13,7 @@ $(document).ready(function () {
             .fail(function () {
                 $discovery.find('[data-loading]').prop('hidden', true);
                 $discovery.find('[data-error]').prop('hidden', false);
-                $('#discovery-status').text('Suggestions could not be loaded. Please try again.');
+                $('#page-status').text('Suggestions could not be loaded. Please try again.');
             })
             .always(function () {
                 $discovery.removeAttr('aria-busy');
@@ -23,12 +21,86 @@ $(document).ready(function () {
             });
     }
 
-    if ($discovery.data('url')) {
+    function loadPage(url, push = true, $form = null) {
+        if (navigation) {
+            navigation.abort();
+        }
+
+        $('main').attr('aria-busy', true);
+        const multipart = $form && $form.attr('enctype') === 'multipart/form-data';
+        navigation = $.ajax({
+            url: $form ? $form.attr('action') : url,
+            method: $form ? $form.attr('method') : 'GET',
+            data: $form ? (multipart ? new FormData($form[0]) : $form.serialize()) : null,
+            processData: ! multipart,
+            contentType: multipart ? false : 'application/x-www-form-urlencoded; charset=UTF-8',
+            headers: { 'X-VentonFM-Navigation': '1' },
+        }).done(function (html) {
+            const page = new DOMParser().parseFromString(html, 'text/html');
+            const main = page.querySelector('main');
+
+            if (! main) {
+                window.location.href = url;
+
+                return;
+            }
+
+            // Replace page content while the Spotify device and its audio remain connected.
+            $('main').replaceWith(main);
+            $('.main-nav').replaceWith(page.querySelector('.main-nav'));
+            document.title = page.title;
+
+            if (push) {
+                window.history.pushState(null, '', url);
+                window.scrollTo(0, 0);
+            }
+
+            if ($('#discovery-results').data('url')) {
+                loadSuggestions();
+            }
+        }).fail(function (error, status) {
+            if (status !== 'abort') {
+                $('#page-status').text(error.responseJSON?.message || 'This page could not be loaded. Please try again.');
+            }
+        }).always(function () {
+            $('main').removeAttr('aria-busy');
+        });
+
+        return navigation;
+    }
+
+    if ($('#discovery-results').data('url')) {
         loadSuggestions();
     }
 
-    // Keep playback running while likes and rejections update the list.
-    $discovery.on('submit', '.feedback-actions', function (event) {
+    $(document).on('click', 'a[href]', function (event) {
+        const url = new URL(this.href);
+
+        if (event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+            || this.target || this.hasAttribute('download') || url.origin !== window.location.origin
+            || url.hash || url.pathname.startsWith('/spotify/')) {
+            return;
+        }
+
+        event.preventDefault();
+        loadPage(url.href);
+    });
+    $(document).on('submit', 'form[method="GET"]', function (event) {
+        event.preventDefault();
+        const url = new URL(this.action);
+        url.search = $(this).serialize();
+        loadPage(url.href);
+    });
+    $(document).on('submit', 'form[data-navigation-url]', function (event) {
+        event.preventDefault();
+        loadPage($(this).data('navigation-url'), true, $(this));
+    });
+    $(window).on('popstate', function () {
+        loadPage(window.location.href, false);
+    });
+
+    // Likes and rejections update the current list without interrupting playback.
+    $(document).on('submit', '.feedback-actions', function (event) {
         event.preventDefault();
         const $form = $(this);
         const button = event.originalEvent.submitter;
@@ -38,11 +110,13 @@ $(document).ready(function () {
 
         $.post($form.attr('action'), data)
             .done(function (result) {
-                $('#discovery-status').text(result.status);
-                loadSuggestions();
+                const reload = $('#discovery-results').length ? loadSuggestions() : loadPage(window.location.href, false);
+                reload.done(function () {
+                    $('#page-status').text(result.status);
+                });
             })
             .fail(function () {
-                $('#discovery-status').text('Feedback could not be saved. Please try again.');
+                $('#page-status').text('Feedback could not be saved. Please try again.');
                 $form.find('button').prop('disabled', false);
             });
     });
@@ -149,7 +223,7 @@ $(document).ready(function () {
         return ready.promise();
     }
 
-    $discovery.on('click', '.track-play', function () {
+    $(document).on('click', '.track-play', function () {
         if (! $player.data('enabled')) {
             window.location.href = $('#playback-connect').attr('href');
 
@@ -171,7 +245,10 @@ $(document).ready(function () {
                     method: 'POST',
                     headers: headers,
                     dataType: 'json',
-                    data: { recording_mbid: $button.data('recording'), device_id: deviceId },
+                    data: {
+                        ...($button.data('spotify') ? { spotify_id: $button.data('spotify') } : { recording_mbid: $button.data('recording') }),
+                        device_id: deviceId,
+                    },
                 });
             })
             .done(function () {

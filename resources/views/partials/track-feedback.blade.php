@@ -1,7 +1,7 @@
 @php($isLiked = in_array(\App\Models\TrackFeedback::getTrackKey($track['title'], $track['artist']), $likedKeys ?? $liked->pluck('track_key')->all(), true))
 <form class="feedback-actions" method="POST" action="{{ route('feedback') }}">
     @csrf
-    @foreach (['title', 'artist', 'spotify_id', 'recording_mbid', 'artist_mbid'] as $field)
+    @foreach (['title', 'artist', 'spotify_id', 'recording_mbid', 'artist_mbid', 'cover_url'] as $field)
         <input type="hidden" name="{{ $field }}" value="{{ $track[$field] ?? '' }}">
     @endforeach
     <button class="button button-secondary heart-button" type="submit" name="feedback" value="{{ $isLiked ? 'remove' : 'liked' }}" aria-pressed="{{ $isLiked ? 'true' : 'false' }}" aria-label="{{ $isLiked ? 'Unlike' : 'Like' }} {{ $track['title'] }}" title="{{ $isLiked ? 'Unlike track' : 'Like track' }}">

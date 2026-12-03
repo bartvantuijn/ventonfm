@@ -87,33 +87,42 @@
                             $description = isset($record['artists'])
                                 ? implode(', ', array_column($record['artists'], 'name'))
                                 : ($record['owner']['display_name'] ?? 'Artist');
+                            $metadata = match ($section) {
+                                'recent' => \Illuminate\Support\Carbon::parse($item['played_at'])->format('d M Y · H:i') . ' UTC',
+                                'saved' => 'Saved ' . \Illuminate\Support\Carbon::parse($item['added_at'])->format('d M Y'),
+                                default => $record['album']['name'] ?? null,
+                            };
                         @endphp
-                        <li>
-                            <span class="result-number" aria-hidden="true">{{ $loop->iteration }}</span>
-                            @if ($image)
-                                <img class="artwork" src="{{ $image }}" alt="" width="48" height="48" loading="lazy">
-                            @else
-                                <span class="artwork artwork-empty" aria-hidden="true"></span>
-                            @endif
-                            <div class="result-title">
-                                @if ($url)
-                                    <a href="{{ $url }}" target="_blank" rel="noopener noreferrer">{{ $record['name'] ?? 'Unavailable track' }}</a>
+                        @if (in_array($section, ['top-tracks', 'recent', 'saved']) && ! empty($record['id']))
+                            @include('partials.track', [
+                                'track' => [
+                                    'spotify_id' => $record['id'],
+                                    'title' => $record['name'],
+                                    'artist' => $record['artists'][0]['name'] ?? $description,
+                                    'cover_url' => $image,
+                                ],
+                                'number' => $loop->iteration,
+                                'metadata' => $metadata,
+                                'discover' => false,
+                            ])
+                        @else
+                            <li>
+                                <span class="result-number" aria-hidden="true">{{ $loop->iteration }}</span>
+                                @if ($image)
+                                    <img class="artwork" src="{{ $image }}" alt="" width="48" height="48" loading="lazy">
                                 @else
-                                    <span>{{ $record['name'] ?? 'Unavailable track' }}</span>
+                                    <span class="artwork artwork-empty" aria-hidden="true"></span>
                                 @endif
-                                <span class="hint">{{ $description }}</span>
-                            </div>
-                            @if ($section === 'recent')
-                                <time class="result-meta" datetime="{{ $item['played_at'] }}">{{ \Illuminate\Support\Carbon::parse($item['played_at'])->format('d M Y · H:i') }} UTC</time>
-                            @elseif ($section === 'saved')
-                                <time class="result-meta" datetime="{{ $item['added_at'] }}">Saved {{ \Illuminate\Support\Carbon::parse($item['added_at'])->format('d M Y') }}</time>
-                            @elseif (isset($record['album']['name']))
-                                <span class="result-meta">{{ $record['album']['name'] }}</span>
-                            @endif
-                            @if (in_array($section, ['top-tracks', 'recent', 'saved']) && ! empty($record['id']))
-                                @include('partials.track-feedback', ['track' => ['spotify_id' => $record['id'], 'title' => $record['name'], 'artist' => $record['artists'][0]['name'] ?? $description]])
-                            @endif
-                        </li>
+                                <div class="result-title">
+                                    @if ($url)
+                                        <a href="{{ $url }}" target="_blank" rel="noopener noreferrer">{{ $record['name'] ?? 'Unavailable track' }}</a>
+                                    @else
+                                        <span>{{ $record['name'] ?? 'Unavailable track' }}</span>
+                                    @endif
+                                    <span class="hint">{{ $description }}</span>
+                                </div>
+                            </li>
+                        @endif
                     @endforeach
                 </ol>
 
