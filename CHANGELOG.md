@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/bartvantuijn/ventonfm/compare/v0.1.1...v0.1.2) (2026-03-12)
+
+* Add Spotify playback authorization and API endpoints
+* Add track-based recommendations and discovery player
+* Update VentonFM branding and screenshots
+* Add general improvements
+
 ## [0.1.1](https://github.com/bartvantuijn/ventonfm/compare/v0.1.0...v0.1.1) (2026-02-12)
 
 * Fix Spotify discovery test configuration
