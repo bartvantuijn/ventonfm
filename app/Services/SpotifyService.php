@@ -21,7 +21,7 @@ class SpotifyService
         return $this->isConfigured() && filled($this->getConnection()?->access_token);
     }
 
-    public function authorizationUrl(): string
+    public function authorizationUrl(bool $playback = false): string
     {
         $state = Str::random(40);
         $verifier = Str::random(64);
@@ -31,20 +31,22 @@ class SpotifyService
             'state' => $state,
             'verifier' => $verifier,
             'expires_at' => now()->addMinutes(10)->timestamp,
+            'playback' => $playback,
         ]);
 
         return 'https://accounts.spotify.com/authorize?' . http_build_query([
             'client_id' => config('services.spotify.client_id'),
             'response_type' => 'code',
             'redirect_uri' => config('services.spotify.redirect_uri'),
-            'scope' => 'user-top-read user-read-recently-played user-library-read playlist-read-private playlist-read-collaborative',
+            'scope' => 'user-top-read user-read-recently-played user-library-read playlist-read-private playlist-read-collaborative'
+                . ($playback ? ' streaming user-read-email user-read-private user-modify-playback-state' : ''),
             'state' => $state,
             'code_challenge_method' => 'S256',
             'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='),
         ]);
     }
 
-    public function connect(string $code, string $verifier): void
+    public function connect(string $code, string $verifier, bool $playback = false): void
     {
         $response = $this->requestToken([
             'grant_type' => 'authorization_code',
@@ -54,6 +56,13 @@ class SpotifyService
         ])->throw();
 
         $this->storeTokens($response);
+
+        // Bind playback access to this consent and browser, independently of shared listening data.
+        $scopes = explode(' ', $response->json('scope', ''));
+        $key = $playback && ! array_diff(['streaming', 'user-read-email', 'user-read-private', 'user-modify-playback-state'], $scopes) ? Str::random(40) : null;
+        $this->getConnection()->update(['playback_key' => $key]);
+        Session::put('spotify_playback', $key);
+
         Cache::forget('discovery.pool');
         Cache::forget('discovery.spotify');
         Session::regenerate();
@@ -66,8 +75,9 @@ class SpotifyService
             'access_token' => null,
             'refresh_token' => null,
             'expires_at' => null,
+            'playback_key' => null,
         ]);
-        Session::forget('spotify');
+        Session::forget(['spotify', 'spotify_playback']);
         Cache::forget('discovery.pool');
         Cache::forget('discovery.spotify');
     }
@@ -91,6 +101,37 @@ class SpotifyService
         }
 
         return $response->throw();
+    }
+
+    public function hasPlaybackAccess(): bool
+    {
+        $key = Session::get('spotify_playback');
+
+        return is_string($key) && filled($key) && $this->isConnected()
+            && hash_equals($this->getConnection()->playback_key ?? '', $key);
+    }
+
+    public function playbackToken(): string
+    {
+        abort_unless($this->hasPlaybackAccess(), 403, 'Enable Spotify playback in this browser first.');
+
+        if (! $this->getConnection()->expires_at?->isFuture()) {
+            $this->refresh();
+        }
+
+        // A refresh or a new connection may have invalidated this browser's consent.
+        abort_unless($this->hasPlaybackAccess(), 403, 'Enable Spotify playback in this browser first.');
+
+        return $this->getConnection()->access_token;
+    }
+
+    public function play(string $spotifyId, string $deviceId): void
+    {
+        Http::withToken($this->playbackToken())
+            ->timeout(15)
+            ->put('https://api.spotify.com/v1/me/player/play?' . http_build_query(['device_id' => $deviceId]), [
+                'uris' => ['spotify:track:' . $spotifyId],
+            ])->throw();
     }
 
     private function getConnection(): ?SpotifyConnection

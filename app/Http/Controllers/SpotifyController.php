@@ -10,13 +10,13 @@ use Illuminate\Http\Request;
 
 class SpotifyController extends Controller
 {
-    public function connect(SpotifyService $spotify): RedirectResponse
+    public function connect(Request $request, SpotifyService $spotify): RedirectResponse
     {
         if (! $spotify->isConfigured()) {
             return to_route('dashboard')->with('error', 'Add your Spotify Client ID and encryption key to .env first. See the README for setup instructions.');
         }
 
-        return redirect()->away($spotify->authorizationUrl());
+        return redirect()->away($spotify->authorizationUrl($request->boolean('playback')));
     }
 
     public function callback(Request $request, SpotifyService $spotify): RedirectResponse
@@ -39,12 +39,16 @@ class SpotifyController extends Controller
         }
 
         try {
-            $spotify->connect($code, $oauth['verifier']);
+            $spotify->connect($code, $oauth['verifier'], $oauth['playback'] ?? false);
         } catch (ConnectionException | RequestException) {
             return to_route('dashboard')->with('error', 'Could not complete the Spotify connection. Check your Spotify app settings and try again.');
         }
 
-        return to_route('dashboard')->with('status', 'Spotify connected. You can now explore your listening data.');
+        if (($oauth['playback'] ?? false) && ! $spotify->hasPlaybackAccess()) {
+            return to_route('discovery')->with('error', 'Spotify connected, but playback permission was not granted. Please enable playback again.');
+        }
+
+        return to_route(($oauth['playback'] ?? false) ? 'discovery' : 'dashboard')->with('status', 'Spotify connected. You can now explore your listening data.');
     }
 
     public function disconnect(Request $request, SpotifyService $spotify): RedirectResponse

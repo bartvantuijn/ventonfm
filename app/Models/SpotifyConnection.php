@@ -16,6 +16,7 @@ class SpotifyConnection extends Model
     protected $hidden = [
         'access_token',
         'refresh_token',
+        'playback_key',
     ];
 
     /**

@@ -137,6 +137,16 @@ class MusicDiscoveryService
         })->filter()->values()->all();
     }
 
+    public function getSpotifyId(string $recordingId): ?string
+    {
+        $recordings = $this->get('https://labs.api.listenbrainz.org/spotify-id-from-mbid/json', [
+            'recording_mbid' => $recordingId,
+        ]);
+        $spotifyId = collect($recordings)->firstWhere('recording_mbid', $recordingId)['spotify_track_ids'][0] ?? null;
+
+        return is_string($spotifyId) && preg_match('/^[A-Za-z0-9]{22}$/', $spotifyId) ? $spotifyId : null;
+    }
+
     private function get(string $url, array $query): array
     {
         $cacheKey = 'music-discovery:' . hash('sha256', $url . json_encode($query));
