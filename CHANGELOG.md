@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/bartvantuijn/ventonfm/compare/v0.1.2...v0.1.3) (2026-03-12)
+
+* Improve recommendation variety and track metadata
+* Unify track lists and playback across pages
+* Update application screenshots
+* Add general improvements
+
 ## [0.1.2](https://github.com/bartvantuijn/ventonfm/compare/v0.1.1...v0.1.2) (2026-03-12)
 
 * Add Spotify playback authorization and API endpoints
