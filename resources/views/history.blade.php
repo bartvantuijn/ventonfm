@@ -27,7 +27,7 @@
         <h2 id="history-heading">Your imported listening</h2>
         @if ($listens)
             <p>{{ number_format($listens) }} listens across {{ number_format($tracks) }} tracks, from {{ \Carbon\Carbon::parse($firstPlayed)->format('d M Y') }} to {{ \Carbon\Carbon::parse($lastPlayed)->format('d M Y') }}.</p>
-            <p class="hint">Repeated listening across days and recent favourites help choose starting artists. A listen does not automatically become a like.</p>
+            <p class="hint">Repeated listening across days and recent favourites help choose starting tracks. A listen does not automatically become a like.</p>
         @else
             <p class="hint">No history imported yet. You can already discover music using Spotify or your liked tracks.</p>
         @endif

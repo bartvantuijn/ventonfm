@@ -15,6 +15,7 @@ See [setup instructions][setup] for how to self-host VentonFM with [Docker][dock
 ## Music discovery
 
 VentonFM combines your [Spotify][spotify] listening, imported history and liked tracks to discover music through [ListenBrainz][listenbrainz] and [MusicBrainz][musicbrainz].
+Discover shows similar tracks in batches, with optional full playback through Spotify Premium.
 Your library and encrypted Spotify connection stay on your own installation. Music metadata is requested from these external services.
 
 > Please note that recommendations are still experimental

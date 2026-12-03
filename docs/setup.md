@@ -189,13 +189,21 @@ docker compose up -d --force-recreate ventonfm
 
 Use the same address when opening VentonFM. Spotify does not accept `localhost` as a callback host. For a public HTTPS domain, update `APP_URL` and `SPOTIFY_REDIRECT_URI` and register that exact callback in Spotify.
 
-The connection reads your top items, recent listening, library and playlists. It does not modify your Spotify account. Tokens are encrypted in the database and refreshed automatically, independently of browser sessions.
+The connection reads your top items, recent listening, library and playlists. Playback is enabled separately; connecting for listening data does not control playback. Tokens are encrypted in the database and refreshed automatically, independently of browser sessions.
 
 ## Music discovery
 
-Discover uses your Spotify listening, imported history and liked tracks to select artists and fetch suggestions from ListenBrainz and MusicBrainz. Feedback is stored locally. Recommendations are experimental; Spotify data-use compliance remains under review.
+Discover uses your Spotify listening, imported history and liked tracks to select favourite recordings and fetch similar-track suggestions from ListenBrainz and MusicBrainz. Feedback is stored locally. Recommendations are experimental; Spotify data-use compliance remains under review.
 
 Suggestions are kept for up to 30 minutes. Use **Refresh suggestions** to apply new preferences immediately. Discover opens immediately and loads a new batch separately; fetching suggestions still depends on external services.
+
+### Playback
+
+For full playback, enable **Web Playback SDK** alongside **Web API** in your Spotify app settings. You need Spotify Premium and a browser that supports encrypted media. Use HTTPS on your server; loopback addresses such as `http://127.0.0.1:6687` work locally.
+
+Click **Enable playback** on Discover and approve Spotify's additional permissions. Playback access belongs to that browser session; the installation-wide connection for listening data remains available independently. If your browser blocks autoplay, press **Play** again. Playback uses Spotify's official Web Playback SDK; VentonFM does not download or analyse Spotify audio.
+
+Discover shows up to ten suggestions, with at most two per artist. ListenBrainz's experimental recording similarity uses shared listening patterns, rather than audio features such as tempo or instrumentation. Likes and repeated, recent listens influence the starting tracks; suggestions supported by several favourites rank higher. Mapping to Spotify depends on available recording identifiers, so some suggestions may only be available through their Spotify search link.
 
 ### Listening history
 

@@ -10,6 +10,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -24,6 +25,7 @@ class DiscoveryController extends Controller
         // Open the page before fetching a new batch from external services.
         if (! $pool && ! $request->ajax() && ! $request->boolean('load')) {
             return view('discovery', [
+                'playbackEnabled' => $spotify->hasPlaybackAccess(),
                 'loading' => true,
                 'error' => null,
             ]);
@@ -55,7 +57,7 @@ class DiscoveryController extends Controller
             ->pluck('track_key')
             ->all();
         $skipped = $request->session()->get('discovery.skipped', []);
-        $track = collect($tracks)->first(function (array $track) use ($knownTracks, $skipped, $historyKeys): bool {
+        $suggestions = collect($tracks)->filter(function (array $track) use ($knownTracks, $skipped, $historyKeys): bool {
             $trackKey = TrackFeedback::getTrackKey($track['title'], $track['artist']);
 
             $historyKey = TrackFeedback::getTrackKey($track['title'], $track['primary_artist'] ?? $track['artist']);
@@ -68,15 +70,26 @@ class DiscoveryController extends Controller
                 && $knownTrack['artist'] !== '' && str_contains(mb_strtolower($track['artist']), $knownTrack['artist']));
         });
 
+        // Keep a batch varied, even when several starting tracks share an artist.
+        $artistCounts = [];
+        $suggestions = $suggestions->unique(fn (array $track): string => TrackFeedback::getTrackKey($track['title'], $track['artist']))
+            ->filter(function (array $track) use (&$artistCounts): bool {
+                $artist = mb_strtolower($track['primary_artist'] ?? $track['artist']);
+                $artistCounts[$artist] = ($artistCounts[$artist] ?? 0) + 1;
+
+                return $artistCounts[$artist] <= 2;
+            })->take(10)->values();
+
         // Refill an exhausted cached batch once.
-        if (! $track && $wasCached && $tracks) {
+        if ($suggestions->isEmpty() && $wasCached && $tracks) {
             Cache::forget('discovery.pool');
 
             return $this->index($request, $music, $spotify);
         }
 
         $view = view('discovery', [
-            'track' => $track,
+            'tracks' => $suggestions,
+            'playbackEnabled' => $spotify->hasPlaybackAccess(),
             'liked' => $liked,
             'error' => $error,
             'hasSeeds' => $pool['has_seeds'],
@@ -119,7 +132,7 @@ class DiscoveryController extends Controller
         ]);
     }
 
-    public function feedback(Request $request): RedirectResponse
+    public function feedback(Request $request): RedirectResponse | JsonResponse
     {
         $validated = $request->validate([
             'recording_mbid' => ['nullable', 'uuid', 'required_without:spotify_id'],
@@ -143,133 +156,93 @@ class DiscoveryController extends Controller
             TrackFeedback::updateOrCreate(['track_key' => $trackKey], $attributes);
         }
 
-        return back()->with('status', match ($validated['feedback']) {
-            'liked' => 'Added to your likes. This artist will help shape your next suggestions.',
+        $status = match ($validated['feedback']) {
+            'liked' => 'Added to your likes. This track will help shape your next suggestions.',
             'disliked' => 'Feedback saved. This recording will not be suggested again.',
             'remove' => 'Removed from your likes.',
             default => 'Skipped for now.',
-        });
+        };
+
+        return $request->ajax() ? response()->json(['status' => $status]) : back()->with('status', $status);
     }
 
     protected function buildSuggestions(Collection $feedback, MusicDiscoveryService $music, SpotifyService $spotify): array
     {
-        $liked = $feedback->where('feedback', 'liked');
-        $seeds = [];
-        $tracks = [];
+        $startingTracks = $feedback->where('feedback', 'liked')->map(fn (TrackFeedback $track): array => [
+            'title' => $track->title,
+            'artist' => $track->artist,
+            'recording_mbid' => $track->recording_mbid,
+            'weight' => 2,
+        ])->toBase();
+        $known = [];
         $error = null;
 
-        // Resolve local favourites to MusicBrainz artists.
-        foreach ($liked as $track) {
-            try {
-                $artistId = $track->artist_mbid;
-
-                if (! $artistId) {
-                    $artist = $music->findArtist($track->artist);
-                    $artistId = $artist['id'] ?? null;
-                }
-
-                if ($artistId) {
-                    $seeds[$artistId] ??= [
-                        'id' => $artistId,
-                        'name' => $track->artist,
-                        'weight' => 0,
-                    ];
-                    $seeds[$artistId]['weight']++;
-                }
-            } catch (ConnectionException | RequestException | LockTimeoutException) {
-                $error = 'Some starting points could not be loaded. Your available favourites can still be used. Try again later.';
-            }
-        }
-
-        // Repeated likes strengthen an artist without overwhelming listening history.
-        foreach ($seeds as $artistId => $seed) {
-            $seeds[$artistId]['weight'] = min(1.5, $seed['weight']);
-        }
-
+        // Reuse recent Spotify tracks while feedback filters the prepared batch.
         try {
             if ($spotify->isConnected()) {
-                $artists = Cache::get('discovery.spotify');
+                $listening = Cache::get('discovery.spotify');
 
-                // Reuse Spotify starting points while feedback filters the current batch.
-                if (! isset($artists['artists']) || $artists['expires_at'] < now()->timestamp) {
-                    $topTracks = $spotify->get('me/top/tracks', [
-                        'limit' => 5,
-                        'time_range' => 'medium_term',
-                    ])->json('items', []);
-                    $savedTracks = $spotify->get('me/tracks', ['limit' => 5])->json('items', []);
-                    $recentTracks = $spotify->get('me/player/recently-played', ['limit' => 5])->json('items', []);
-                    $listeningTracks = collect([...$topTracks, ...array_column($savedTracks, 'track'), ...array_column($recentTracks, 'track')])->filter();
-
-                    $knownSpotifyTracks = $listeningTracks->map(fn (array $track): array => [
-                        'title' => mb_strtolower($track['name'] ?? ''),
-                        'artist' => mb_strtolower($track['artists'][0]['name'] ?? ''),
-                    ])->all();
-                    $startingArtists = $listeningTracks
-                        ->map(fn (array $track): ?array => $track['artists'][0] ?? null)
-                        ->filter()
-                        ->groupBy('name')
-                        ->sortByDesc(fn ($group): int => $group->count())
-                        ->map(fn ($group): array => $group->first())
-                        ->take(3)
-                        ->values()
-                        ->all();
-
-                    $artists = [
-                        'artists' => $startingArtists,
-                        'known' => $knownSpotifyTracks,
+                if (! isset($listening['tracks']) || $listening['expires_at'] < now()->timestamp) {
+                    $top = $spotify->get('me/top/tracks', ['limit' => 10, 'time_range' => 'medium_term'])->json('items', []);
+                    $saved = $spotify->get('me/tracks', ['limit' => 10])->json('items', []);
+                    $recent = $spotify->get('me/player/recently-played', ['limit' => 10])->json('items', []);
+                    $tracks = collect([...$top, ...array_column($saved, 'track'), ...array_column($recent, 'track')])->filter();
+                    $listening = [
+                        'tracks' => $tracks->map(fn (array $track): array => [
+                            'title' => $track['name'],
+                            'artist' => $track['artists'][0]['name'] ?? '',
+                            'recording_mbid' => null,
+                            'weight' => 1,
+                        ])->unique(fn (array $track): string => TrackFeedback::getTrackKey($track['title'], $track['artist']))->values()->all(),
                         'expires_at' => now()->addMinutes(10)->timestamp,
                     ];
-                    Cache::put('discovery.spotify', $artists, now()->addMinutes(10));
+                    Cache::put('discovery.spotify', $listening, now()->addMinutes(10));
                 }
 
-                foreach ($artists['artists'] as $startingArtist) {
-                    try {
-                        $artist = $music->findArtist($startingArtist['name'], $startingArtist['id'] ?? null);
-
-                        if ($artist) {
-                            $artistId = $artist['id'];
-                            $seeds[$artistId] ??= [
-                                'id' => $artistId,
-                                'name' => $artist['name'],
-                                'weight' => 0,
-                            ];
-                            $seeds[$artistId]['weight']++;
-                        }
-                    } catch (ConnectionException | RequestException | LockTimeoutException) {
-                        $error = 'Some starting points could not be loaded. Your available favourites can still be used. Try again later.';
-                    }
-                }
+                $startingTracks = $startingTracks->merge($listening['tracks']);
+                $known = collect($listening['tracks'])->map(fn (array $track): array => [
+                    'title' => mb_strtolower($track['title']),
+                    'artist' => mb_strtolower($track['artist']),
+                ])->all();
             }
         } catch (ConnectionException | RequestException | LockTimeoutException) {
-            $error = 'Some starting points could not be loaded. Your available favourites can still be used. Try again later.';
+            $error = 'Spotify starting points could not be loaded. Your likes and imported history can still be used.';
         }
 
-        // Add repeated listening as an implicit preference signal.
-        foreach (ListeningEvent::getStartingArtists() as $startingArtist) {
-            try {
-                $artist = $music->findArtist($startingArtist['name']);
+        // Combine explicit likes and repeated listening without favouring a single artist.
+        $startingTracks = $startingTracks->merge(ListeningEvent::getStartingTracks())
+            ->groupBy(fn (array $track): string => TrackFeedback::getTrackKey($track['title'], $track['artist']))
+            ->map(fn (Collection $tracks): array => [
+                ...$tracks->first(),
+                'weight' => $tracks->sum('weight'),
+            ])
+            ->sortByDesc('weight');
+        $artistCounts = [];
+        $startingTracks = $startingTracks->filter(function (array $track) use (&$artistCounts): bool {
+            $artist = mb_strtolower($track['artist']);
+            $artistCounts[$artist] = ($artistCounts[$artist] ?? 0) + 1;
 
-                if ($artist) {
-                    $artistId = $artist['id'];
-                    $seeds[$artistId] ??= [
-                        'id' => $artistId,
-                        'name' => $artist['name'],
-                        'weight' => 0,
-                    ];
-                    $seeds[$artistId]['weight'] += $startingArtist['weight'];
+            return $artistCounts[$artist] <= 2;
+        })->take(5);
+        $seeds = [];
+
+        foreach ($startingTracks as $track) {
+            try {
+                $recordingId = $track['recording_mbid'] ?? $music->findRecording($track['title'], $track['artist'])['recording_mbid'] ?? null;
+
+                if ($recordingId) {
+                    $seeds[] = [...$track, 'recording_mbid' => $recordingId];
                 }
             } catch (ConnectionException | RequestException | LockTimeoutException) {
-                $error = 'Some starting points could not be loaded. Your available favourites can still be used. Try again later.';
+                $error = 'Some favourite tracks could not be matched. Other starting points can still be used.';
             }
         }
+
+        $tracks = [];
 
         try {
             if ($seeds) {
-                // Combine all sources and use the three strongest starting artists.
-                $startingArtists = collect($seeds)->sortByDesc('weight')->take(3)->all();
-                $excludedRecordings = $feedback->pluck('recording_mbid')->filter()->values()->all();
-
-                $tracks = $music->getRecommendations($startingArtists, $excludedRecordings);
+                $tracks = $music->getRecommendations($seeds, $feedback->pluck('recording_mbid')->filter()->values()->all());
             }
         } catch (ConnectionException | RequestException | LockTimeoutException) {
             $error = 'Music suggestions could not be loaded. Please try again in a moment.';
@@ -277,8 +250,8 @@ class DiscoveryController extends Controller
 
         return [
             'tracks' => $tracks,
-            'known' => $artists['known'] ?? [],
-            'has_seeds' => filled($seeds),
+            'known' => $known,
+            'has_seeds' => $startingTracks->isNotEmpty(),
             'error' => $error,
         ];
     }

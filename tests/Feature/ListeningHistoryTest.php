@@ -88,8 +88,8 @@ class ListeningHistoryTest extends TestCase
         app(ListeningHistoryImportService::class)->fromZip($upload->getRealPath());
         $artistId = '30000000-0000-4000-8000-000000000003';
         $music = $this->mock(MusicDiscoveryService::class);
-        $music->shouldReceive('findArtist')->with('Example artist')->once()->andReturn(['id' => $artistId, 'name' => 'Example artist']);
-        $music->shouldReceive('getRecommendations')->with([$artistId => ['id' => $artistId, 'name' => 'Example artist', 'weight' => 2]], [])->once()->andReturn([
+        $music->shouldReceive('findRecording')->with('Known track', 'Example artist')->once()->andReturn(['recording_mbid' => $artistId]);
+        $music->shouldReceive('getRecommendations')->with([['title' => 'Known track', 'artist' => 'Example artist', 'recording_mbid' => $artistId, 'weight' => 2]], [])->once()->andReturn([
             ['recording_mbid' => '20000000-0000-4000-8000-000000000002', 'artist_mbid' => $artistId, 'artist' => 'Example artist', 'title' => 'Known track', 'seeds' => ['Example artist']],
             ['recording_mbid' => '40000000-0000-4000-8000-000000000004', 'artist_mbid' => $artistId, 'artist' => 'Example artist', 'title' => 'New discovery', 'seeds' => ['Example artist']],
         ]);
@@ -111,7 +111,7 @@ class ListeningHistoryTest extends TestCase
         $upload = $this->archive(['Streaming_History_Audio_2025.json' => json_encode($rows)]);
         app(ListeningHistoryImportService::class)->fromZip($upload->getRealPath());
 
-        $this->assertSame(['Example artist'], ListeningEvent::getStartingArtists()->pluck('name')->all());
+        $this->assertSame(['Example artist'], ListeningEvent::getStartingTracks()->pluck('artist')->all());
     }
 
     public function test_repeated_discovery_and_feedback_use_the_prepared_pool_without_external_requests(): void
@@ -140,7 +140,7 @@ class ListeningHistoryTest extends TestCase
         $rows[] = [...$this->listen(), 'spotify_track_uri' => 'spotify:track:' . str_repeat('c', 22), 'master_metadata_album_artist_name' => 'One long play', 'ts' => now()->subDay()->format('Y-m-d\TH:i:s\Z'), 'ms_played' => 10000000];
         $upload = $this->archive(['Streaming_History_Audio_2025.json' => json_encode($rows)]);
         app(ListeningHistoryImportService::class)->fromZip($upload->getRealPath());
-        $artists = ListeningEvent::getStartingArtists()->keyBy('name');
+        $artists = ListeningEvent::getStartingTracks()->keyBy('artist');
 
         $this->assertGreaterThan($artists['Old favourite']['weight'], $artists['Example artist']['weight']);
         $this->assertGreaterThan($artists['One long play']['weight'], $artists['Example artist']['weight']);
