@@ -1,5 +1,5 @@
 <p align="center">
-    <img src="public/images/logo.svg" width="250" alt="Venton Logo">
+    <img src="public/images/logo.svg" width="250" alt="VentonFM Logo">
 </p>
 
 A self-hosted music discovery platform built with [Laravel][laravel], focused on personal recommendations, privacy and self-hosted simplicity.
@@ -35,10 +35,12 @@ This project is under active development. Contributions are welcome.
 
 ## Screenshots
 
-![Screenshot](screenshots/screenshot.jpg)
-![Screenshot](screenshots/screenshot(1).jpg)
-![Screenshot](screenshots/screenshot(2).jpg)
-![Screenshot](screenshots/screenshot(3).jpg)
+Screenshots use example data.
+
+![Discover](screenshots/screenshot.jpg)
+![Liked tracks](screenshots/screenshot(1).jpg)
+![Listening history](screenshots/screenshot(2).jpg)
+![Spotify listening](screenshots/screenshot(3).jpg)
 
 [laravel]: https://laravel.com
 [setup]: docs/setup.md

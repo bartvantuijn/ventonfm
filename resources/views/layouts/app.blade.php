@@ -10,7 +10,7 @@
     </head>
     <body @class(['with-player' => request()->routeIs('discovery')])>
         <header class="header">
-            <a class="brand" href="{{ route('dashboard') }}">Venton<span>FM</span></a>
+            <a class="brand" href="{{ route('dashboard') }}"><img src="{{ asset('images/logo.svg') }}" alt="VentonFM" width="110" height="21"></a>
             <nav class="main-nav" aria-label="Main navigation">
                 <a href="{{ route('discovery') }}" @if (request()->routeIs('discovery')) aria-current="page" @endif>Discover</a>
                 <a href="{{ route('likes') }}" @if (request()->routeIs('likes')) aria-current="page" @endif>Liked tracks</a>
