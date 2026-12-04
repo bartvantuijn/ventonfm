@@ -86,6 +86,27 @@ class DiscoveryController extends Controller
         return $request->ajax() ? $view->fragment('suggestions') : $view;
     }
 
+    public function play(Request $request, SpotifyService $spotify): RedirectResponse
+    {
+        $track = $request->validate([
+            'title' => ['required', 'string', 'max:2000'],
+            'artist' => ['required', 'string', 'max:2000'],
+        ]);
+        $searchUrl = 'https://open.spotify.com/search/' . rawurlencode($track['artist'] . ' ' . $track['title']);
+
+        if (! $spotify->isConnected()) {
+            return redirect()->away($searchUrl);
+        }
+
+        try {
+            $spotifyId = $spotify->findTrackId($track['title'], $track['artist']);
+        } catch (ConnectionException | RequestException | LockTimeoutException) {
+            return redirect()->away($searchUrl);
+        }
+
+        return redirect()->away($spotifyId ? 'https://open.spotify.com/track/' . $spotifyId : $searchUrl);
+    }
+
     public function refresh(): RedirectResponse
     {
         Cache::forget('discovery.pool');

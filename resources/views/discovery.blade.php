@@ -29,7 +29,7 @@
                     <h2 id="track-heading">{{ $track['title'] }}</h2>
                     <p class="track-artist">{{ $track['artist'] }}</p>
                     <p class="hint">Inspired by {{ implode(', ', $track['seeds']) }}.</p>
-                    <a class="button" href="https://open.spotify.com/search/{{ rawurlencode($track['artist'] . ' ' . $track['title']) }}" target="_blank" rel="noopener noreferrer">Find on Spotify</a>
+                    <a class="button" href="{{ route('discovery.play', ['title' => $track['title'], 'artist' => $track['primary_artist'] ?? $track['artist']]) }}" target="_blank" rel="noopener noreferrer">Play on Spotify</a>
                     @include('partials.track-feedback', ['discover' => true])
                 </section>
                 <p class="hint">Listen first, then choose. New likes shape your next batch of suggestions. Refresh to use them straight away.</p>

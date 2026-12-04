@@ -49,6 +49,32 @@ class MusicDiscoveryTest extends TestCase
         $this->get('/discover')->assertOk()->assertSee('New discovery')->assertDontSee('Finding music for you');
     }
 
+    public function test_discovery_plays_the_exact_spotify_track_when_available(): void
+    {
+        $spotifyId = str_repeat('a', 22);
+        Http::fake(['api.spotify.com/v1/search*' => Http::response([
+            'tracks' => ['items' => [['id' => $spotifyId]]],
+        ])]);
+
+        $this->withSession(['spotify' => ['access_token' => 'private-token', 'expires_at' => now()->addHour()->timestamp]])
+            ->get('/discover/play?title=Example%20track&artist=Example%20artist')
+            ->assertRedirect('https://open.spotify.com/track/' . $spotifyId);
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.spotify.com/v1/search'
+            && $request['q'] === 'track:"Example track" artist:"Example artist"'
+            && $request['type'] === 'track'
+            && $request['limit'] == 1);
+    }
+
+    public function test_discovery_falls_back_to_spotify_search_when_no_exact_track_is_available(): void
+    {
+        Http::fake(['api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => []]])]);
+
+        $this->withSession(['spotify' => ['access_token' => 'private-token', 'expires_at' => now()->addHour()->timestamp]])
+            ->get('/discover/play?title=Unknown%20track&artist=Example%20artist')
+            ->assertRedirect('https://open.spotify.com/search/Example%20artist%20Unknown%20track');
+    }
+
     public function test_search_results_can_be_liked_and_duplicates_update_the_same_record(): void
     {
         $this->mock(MusicDiscoveryService::class)->shouldReceive('searchTracks')->with('Example artist Example track')->andReturn([$this->track()]);

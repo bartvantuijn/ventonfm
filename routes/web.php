@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', DashboardController::class)->name('dashboard');
 Route::get('/discover', [DiscoveryController::class, 'index'])->name('discovery');
 Route::post('/discover/refresh', [DiscoveryController::class, 'refresh'])->name('discovery.refresh');
+Route::get('/discover/play', [DiscoveryController::class, 'play'])->name('discovery.play');
 Route::get('/history', [ListeningHistoryController::class, 'index'])->name('history');
 Route::post('/history', [ListeningHistoryController::class, 'store'])->name('history.store');
 Route::get('/likes', [DiscoveryController::class, 'likes'])->name('likes');

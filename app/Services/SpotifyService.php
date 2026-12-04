@@ -72,6 +72,21 @@ class SpotifyService
         Cache::forget('discovery.spotify');
     }
 
+    public function findTrackId(string $title, string $artist): ?string
+    {
+        $cacheKey = 'spotify-track:' . hash('sha256', mb_strtolower($artist . '|' . $title));
+
+        return Cache::remember($cacheKey, now()->addDay(), function () use ($title, $artist): ?string {
+            $tracks = $this->get('search', [
+                'q' => 'track:"' . addcslashes($title, '\\"') . '" artist:"' . addcslashes($artist, '\\"') . '"',
+                'type' => 'track',
+                'limit' => 1,
+            ])->json('tracks.items', []);
+
+            return $tracks[0]['id'] ?? null;
+        });
+    }
+
     public function get(string $path, array $query = []): Response
     {
         if (! $this->getConnection()?->expires_at?->isFuture()) {
