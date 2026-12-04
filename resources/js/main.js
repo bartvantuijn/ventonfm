@@ -247,6 +247,8 @@ $(document).ready(function () {
                     dataType: 'json',
                     data: {
                         ...($button.data('spotify') ? { spotify_id: $button.data('spotify') } : { recording_mbid: $button.data('recording') }),
+                        title: $button.data('title'),
+                        artist: $button.data('artist'),
                         device_id: deviceId,
                     },
                 });

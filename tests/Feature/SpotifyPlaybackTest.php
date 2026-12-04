@@ -113,6 +113,33 @@ class SpotifyPlaybackTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_unmapped_recordings_fall_back_to_spotify_track_search(): void
+    {
+        $this->connection();
+        $spotifyId = str_repeat('b', 22);
+        Http::fake([
+            'labs.api.listenbrainz.org/spotify-id-from-mbid/*' => Http::response([]),
+            'api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => [['id' => $spotifyId]]]]),
+            'api.spotify.com/v1/me/player/play*' => Http::response('', 204),
+        ]);
+
+        $this->withSession(['spotify_playback' => 'browser-key'])
+            ->postJson('/spotify/playback', [
+                'recording_mbid' => self::RECORDING,
+                'title' => 'Example track',
+                'artist' => 'Example artist',
+                'device_id' => 'device',
+            ])
+            ->assertOk()
+            ->assertExactJson(['spotify_id' => $spotifyId]);
+
+        Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://api.spotify.com/v1/search?')
+            && $request['q'] === 'Example artist Example track'
+            && $request['type'] === 'track'
+            && $request['limit'] == 1);
+        Http::assertSentCount(3);
+    }
+
     public function test_unmapped_recordings_do_not_start_playback(): void
     {
         $this->connection();
