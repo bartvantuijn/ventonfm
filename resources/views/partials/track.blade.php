@@ -8,7 +8,7 @@
         <span class="artwork artwork-empty" aria-hidden="true"></span>
     @endif
     <div class="result-title">
-        <button class="track-title track-play" type="button" data-recording="{{ $track['recording_mbid'] ?? '' }}" data-spotify="{{ $track['spotify_id'] ?? '' }}" aria-label="Play {{ $track['title'] }}">{{ $track['title'] }}</button>
+        <button class="track-title track-play" type="button" data-recording="{{ $track['recording_mbid'] ?? '' }}" data-spotify="{{ $track['spotify_id'] ?? '' }}" data-title="{{ $track['title'] }}" data-artist="{{ $track['primary_artist'] ?? $track['artist'] }}" aria-label="Play {{ $track['title'] }}">{{ $track['title'] }}</button>
         <span class="hint">{{ $track['artist'] }}</span>
         @if ($track['seeds'] ?? null)
             <span class="hint">Inspired by {{ $track['inspired_by'] ?? implode(', ', $track['seeds']) }}.</span>
@@ -18,7 +18,7 @@
         <span class="result-meta">{{ $metadata }}</span>
     @endif
     <div class="track-actions">
-        <button class="button button-secondary track-play" type="button" data-recording="{{ $track['recording_mbid'] ?? '' }}" data-spotify="{{ $track['spotify_id'] ?? '' }}" aria-label="Play {{ $track['title'] }}">Play</button>
+        <button class="button button-secondary track-play" type="button" data-recording="{{ $track['recording_mbid'] ?? '' }}" data-spotify="{{ $track['spotify_id'] ?? '' }}" data-title="{{ $track['title'] }}" data-artist="{{ $track['primary_artist'] ?? $track['artist'] }}" aria-label="Play {{ $track['title'] }}">Play</button>
         @include('partials.track-feedback')
     </div>
 </li>

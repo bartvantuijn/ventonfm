@@ -28,11 +28,18 @@ class SpotifyPlaybackController extends Controller
         $validated = $request->validate([
             'recording_mbid' => ['required_without:spotify_id', 'nullable', 'uuid'],
             'spotify_id' => ['required_without:recording_mbid', 'nullable', 'regex:/^[A-Za-z0-9]{22}$/'],
+            'title' => ['nullable', 'string', 'max:2000'],
+            'artist' => ['nullable', 'string', 'max:2000'],
             'device_id' => ['required', 'string', 'max:100'],
         ]);
 
         try {
             $spotifyId = $validated['spotify_id'] ?? $music->getSpotifyId($validated['recording_mbid']);
+
+            // ListenBrainz does not map every recording to Spotify, so retry using its track metadata.
+            if (! $spotifyId && filled($validated['title'] ?? null) && filled($validated['artist'] ?? null)) {
+                $spotifyId = $spotify->findTrackId($validated['title'], $validated['artist']);
+            }
 
             if (! $spotifyId) {
                 return response()->json(['message' => 'This recording could not be found on Spotify. Try the Spotify link.'], 404);
