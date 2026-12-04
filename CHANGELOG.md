@@ -1,8 +1,10 @@
 # Changelog
 
-## [0.1.4](https://github.com/bartvantuijn/ventonfm/compare/v0.1.3...v0.1.4) (2026-12-04)
+## [0.1.4](https://github.com/bartvantuijn/ventonfm/compare/v0.1.3...v0.1.4) (2026-04-12)
 
 * Improve Spotify discovery track matching
+* Fix Spotify fallback test
+* Add general improvements
 
 ## [0.1.3](https://github.com/bartvantuijn/ventonfm/compare/v0.1.2...v0.1.3) (2026-03-12)
 
