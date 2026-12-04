@@ -103,6 +103,21 @@ class SpotifyService
         return $response->throw();
     }
 
+    public function findTrackId(string $title, string $artist): ?string
+    {
+        $cacheKey = 'spotify-track:' . hash('sha256', mb_strtolower($artist . '|' . $title));
+
+        return Cache::remember($cacheKey, now()->addDay(), function () use ($title, $artist): ?string {
+            $tracks = $this->get('search', [
+                'q' => $artist . ' ' . $title,
+                'type' => 'track',
+                'limit' => 1,
+            ])->json('tracks.items', []);
+
+            return $tracks[0]['id'] ?? null;
+        });
+    }
+
     public function hasPlaybackAccess(): bool
     {
         $key = Session::get('spotify_playback');
