@@ -133,7 +133,7 @@ class SpotifyPlaybackTest extends TestCase
             ->assertOk()
             ->assertExactJson(['spotify_id' => $spotifyId]);
 
-        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.spotify.com/v1/search'
+        Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://api.spotify.com/v1/search?')
             && $request['q'] === 'Example artist Example track'
             && $request['type'] === 'track'
             && $request['limit'] == 1);
