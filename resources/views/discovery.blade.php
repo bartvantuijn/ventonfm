@@ -16,7 +16,7 @@
         @fragment('suggestions')
         @if ($loading ?? false)
             <section class="empty-state discovery-empty">
-                <p role="status" data-loading>Finding music for you…</p>
+                <p role="status" data-loading>Finding music for you<span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span></p>
                 <p role="alert" data-error hidden>Suggestions could not be loaded. <a href="{{ route('discovery') }}">Try again</a>.</p>
                 <noscript><p><a href="{{ route('discovery', ['load' => 1]) }}">Load suggestions</a>.</p></noscript>
             </section>

@@ -5,12 +5,15 @@ namespace App\Services;
 use App\Models\SpotifyConnection;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
 class SpotifyService
 {
+    private const PLAYBACK_COOKIE = 'spotify_playback';
+
     public function isConfigured(): bool
     {
         return filled(config('services.spotify.client_id')) && SpotifyConnection::hasEncryptionKey();
@@ -63,6 +66,11 @@ class SpotifyService
         $this->getConnection()->update(['playback_key' => $key]);
         Session::put('spotify_playback', $key);
 
+        if ($key) {
+            // Remember this browser for 30 days; disconnecting or reconnecting revokes it.
+            Cookie::queue(self::PLAYBACK_COOKIE, $key, 60 * 24 * 30);
+        }
+
         Cache::forget('discovery.pool');
         Cache::forget('discovery.spotify');
         Session::regenerate();
@@ -78,6 +86,7 @@ class SpotifyService
             'playback_key' => null,
         ]);
         Session::forget(['spotify', 'spotify_playback']);
+        Cookie::queue(Cookie::forget(self::PLAYBACK_COOKIE));
         Cache::forget('discovery.pool');
         Cache::forget('discovery.spotify');
     }
@@ -120,7 +129,7 @@ class SpotifyService
 
     public function hasPlaybackAccess(): bool
     {
-        $key = Session::get('spotify_playback');
+        $key = Session::get('spotify_playback') ?: request()->cookie(self::PLAYBACK_COOKIE);
 
         return is_string($key) && filled($key) && $this->isConnected()
             && hash_equals($this->getConnection()->playback_key ?? '', $key);

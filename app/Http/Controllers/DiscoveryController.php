@@ -217,6 +217,8 @@ class DiscoveryController extends Controller
             'weight' => 2,
         ])->toBase();
         $spotifyTracks = collect();
+        $historyTracks = ListeningEvent::getStartingTracks()
+            ->map(fn (array $track): array => [...$track, 'weight' => $track['weight'] * 2]);
         $known = [];
         $error = null;
 
@@ -253,15 +255,15 @@ class DiscoveryController extends Controller
         }
 
         // Combine explicit likes and repeated listening without favouring a single artist.
-        $startingTracks = collect([$startingTracks, $spotifyTracks, ListeningEvent::getStartingTracks()])
-            ->flatMap(fn (Collection $tracks): Collection => $tracks->values()->map(fn (array $track, int $rank): array => [...$track, 'rank' => $rank]))
+        // Imported repeat listening is the strongest signal; likes and Spotify views refine it.
+        $startingTracks = collect([$historyTracks, $startingTracks, $spotifyTracks])
+            ->flatMap(fn (Collection $tracks): Collection => $tracks->values())
             ->groupBy(fn (array $track): string => TrackFeedback::getTrackKey($track['title'], $track['artist']))
             ->map(fn (Collection $tracks): array => [
                 ...$tracks->first(),
                 'weight' => $tracks->sum('weight'),
-                'rank' => $tracks->min('rank'),
             ])
-            ->sortBy('rank');
+            ->sortByDesc('weight');
         $artistCounts = [];
         $startingTracks = $startingTracks->filter(function (array $track) use (&$artistCounts): bool {
             $artist = mb_strtolower($track['artist']);
@@ -275,7 +277,6 @@ class DiscoveryController extends Controller
             try {
                 $recordingId = $track['recording_mbid'] ?? $music->findRecording($track['title'], $track['artist'])['recording_mbid'] ?? null;
 
-                unset($track['rank']);
                 $seeds[] = [...$track, 'recording_mbid' => $recordingId];
             } catch (ConnectionException | RequestException | LockTimeoutException) {
                 $error = 'Some favourite tracks could not be matched. Other starting points can still be used.';
