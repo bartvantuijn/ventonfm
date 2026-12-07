@@ -92,6 +92,11 @@ footer a { color: var(--muted); }
 .results .result-title { min-width: 100px; }
 .discovery-empty { margin-top: 36px; }
 .discovery-empty .button { margin-top: 24px; }
+.loading-dots { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.loading-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: discovery-dot 1.2s ease-in-out infinite; }
+.loading-dots i:nth-child(2) { animation-delay: .15s; }
+.loading-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes discovery-dot { 0%, 60%, 100% { opacity: .25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
 .track-search { margin-block: 36px 48px; }
 .search-form { display: flex; align-items: flex-end; gap: 16px; margin-top: 20px; }
 .search-form > div { flex: 1; min-width: 0; }

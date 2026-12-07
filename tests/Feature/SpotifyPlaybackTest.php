@@ -56,6 +56,17 @@ class SpotifyPlaybackTest extends TestCase
         $this->postJson('/spotify/playback/token')->assertForbidden();
     }
 
+    public function test_playback_consent_survives_a_session_expiry_in_the_same_browser(): void
+    {
+        $this->connection();
+        $this->flushSession();
+
+        $this->withUnencryptedCookie('spotify_playback', 'browser-key')
+            ->postJson('/spotify/playback/token')
+            ->assertOk()
+            ->assertExactJson(['access_token' => 'private-access']);
+    }
+
     public function test_missing_scopes_do_not_grant_playback(): void
     {
         Http::fake(['accounts.spotify.com/api/token' => Http::response([

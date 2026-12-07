@@ -155,6 +155,36 @@ class MusicDiscoveryTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_imported_history_weights_starting_tracks_before_broader_spotify_views(): void
+    {
+        foreach (range(1, 8) as $play) {
+            ListeningEvent::create([
+                'event_key' => hash('sha256', 'history-' . $play),
+                'spotify_id' => str_repeat('a', 22),
+                'track_key' => TrackFeedback::getTrackKey('Most replayed', 'History artist'),
+                'title' => 'Most replayed',
+                'artist' => 'History artist',
+                'played_at' => now()->subDays($play),
+                'ms_played' => 180000,
+                'skipped' => false,
+            ]);
+        }
+        Cache::put('discovery.spotify', ['tracks' => [
+            ['title' => 'Spotify favourite', 'artist' => 'Spotify artist', 'weight' => 1],
+        ], 'expires_at' => now()->addHour()->timestamp]);
+        $this->mock(MusicDiscoveryService::class)->shouldReceive('findRecording')->twice()->andReturn(['recording_mbid' => self::RECORDING]);
+        $this->mock(MusicDiscoveryService::class)->shouldReceive('getRecommendations')->once()->withArgs(function (array $seeds): bool {
+            $this->assertSame('Most replayed', $seeds[0]['title']);
+            $this->assertGreaterThan($seeds[1]['weight'], $seeds[0]['weight']);
+
+            return true;
+        })->andReturn([]);
+
+        $this->withSession(['spotify' => ['access_token' => 'private-token', 'expires_at' => now()->addHour()->timestamp]])
+            ->get('/discover?load=1')
+            ->assertOk();
+    }
+
     public function test_spotify_can_supply_seeds_without_local_likes_and_known_tracks_are_filtered(): void
     {
         $spotifyTrack = ['name' => 'Example track', 'artists' => [['name' => 'Example artist']]];
