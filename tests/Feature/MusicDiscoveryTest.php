@@ -146,6 +146,7 @@ class MusicDiscoveryTest extends TestCase
         $this->mock(MusicDiscoveryService::class)->shouldReceive('getRecommendations')->once()->withArgs(function (array $seeds): bool {
             $this->assertCount(2, $seeds);
             $this->assertSame('Favourite', $seeds[0]['title']);
+            $this->assertSame(self::RECORDING, $seeds[0]['recording_mbid']);
             $this->assertEquals(5, $seeds[0]['weight']);
             $this->assertEquals(2, $seeds[1]['weight']);
 
@@ -157,6 +158,7 @@ class MusicDiscoveryTest extends TestCase
 
     public function test_imported_history_weights_starting_tracks_before_broader_spotify_views(): void
     {
+        TrackFeedback::create([...$this->track(), 'title' => 'Explicit favourite', 'artist' => 'Liked artist', 'track_key' => TrackFeedback::getTrackKey('Explicit favourite', 'Liked artist'), 'feedback' => 'liked']);
         foreach (range(1, 8) as $play) {
             ListeningEvent::create([
                 'event_key' => hash('sha256', 'history-' . $play),
@@ -172,10 +174,13 @@ class MusicDiscoveryTest extends TestCase
         Cache::put('discovery.spotify', ['tracks' => [
             ['title' => 'Spotify favourite', 'artist' => 'Spotify artist', 'weight' => 1],
         ], 'expires_at' => now()->addHour()->timestamp]);
-        $this->mock(MusicDiscoveryService::class)->shouldReceive('findRecording')->twice()->andReturn(['recording_mbid' => self::RECORDING]);
-        $this->mock(MusicDiscoveryService::class)->shouldReceive('getRecommendations')->once()->withArgs(function (array $seeds): bool {
+        $music = $this->mock(MusicDiscoveryService::class);
+        $music->shouldReceive('findRecording')->twice()->andReturn(['recording_mbid' => self::RECORDING]);
+        $music->shouldReceive('getRecommendations')->once()->withArgs(function (array $seeds): bool {
             $this->assertSame('Most replayed', $seeds[0]['title']);
-            $this->assertGreaterThan($seeds[1]['weight'], $seeds[0]['weight']);
+            $weights = array_column($seeds, 'weight', 'title');
+            $this->assertGreaterThan($weights['Spotify favourite'], $weights['Most replayed']);
+            $this->assertLessThanOrEqual($weights['Explicit favourite'], $weights['Most replayed']);
 
             return true;
         })->andReturn([]);
@@ -369,7 +374,7 @@ class MusicDiscoveryTest extends TestCase
 
     public function test_many_likes_do_not_crowd_out_spotify_and_imported_history(): void
     {
-        for ($i = 1; $i <= 10; $i++) {
+        for ($i = 1; $i <= 20; $i++) {
             TrackFeedback::create([...$this->track(), 'title' => 'Like ' . $i, 'artist' => 'Artist ' . $i, 'track_key' => TrackFeedback::getTrackKey('Like ' . $i, 'Artist ' . $i), 'feedback' => 'liked']);
         }
 

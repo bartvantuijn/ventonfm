@@ -217,8 +217,7 @@ class DiscoveryController extends Controller
             'weight' => 2,
         ])->toBase();
         $spotifyTracks = collect();
-        $historyTracks = ListeningEvent::getStartingTracks()
-            ->map(fn (array $track): array => [...$track, 'weight' => $track['weight'] * 2]);
+        $historyTracks = ListeningEvent::getStartingTracks();
         $known = [];
         $error = null;
 
@@ -254,16 +253,17 @@ class DiscoveryController extends Controller
             $error = 'Spotify starting points could not be loaded. Your likes and imported history can still be used.';
         }
 
-        // Combine explicit likes and repeated listening without favouring a single artist.
-        // Imported repeat listening is the strongest signal; likes and Spotify views refine it.
+        // Keep room for history, explicit likes and Spotify, with the strongest tracks from each first.
         $startingTracks = collect([$historyTracks, $startingTracks, $spotifyTracks])
-            ->flatMap(fn (Collection $tracks): Collection => $tracks->values())
+            ->flatMap(fn (Collection $tracks): Collection => $tracks->values()->map(fn (array $track, int $rank): array => [...$track, 'rank' => $rank]))
             ->groupBy(fn (array $track): string => TrackFeedback::getTrackKey($track['title'], $track['artist']))
             ->map(fn (Collection $tracks): array => [
                 ...$tracks->first(),
+                'recording_mbid' => $tracks->pluck('recording_mbid')->filter()->first(),
                 'weight' => $tracks->sum('weight'),
+                'rank' => $tracks->min('rank'),
             ])
-            ->sortByDesc('weight');
+            ->sortBy('rank');
         $artistCounts = [];
         $startingTracks = $startingTracks->filter(function (array $track) use (&$artistCounts): bool {
             $artist = mb_strtolower($track['artist']);
@@ -277,6 +277,7 @@ class DiscoveryController extends Controller
             try {
                 $recordingId = $track['recording_mbid'] ?? $music->findRecording($track['title'], $track['artist'])['recording_mbid'] ?? null;
 
+                unset($track['rank']);
                 $seeds[] = [...$track, 'recording_mbid' => $recordingId];
             } catch (ConnectionException | RequestException | LockTimeoutException) {
                 $error = 'Some favourite tracks could not be matched. Other starting points can still be used.';

@@ -114,16 +114,20 @@ class SpotifyService
 
     public function findTrackId(string $title, string $artist): ?string
     {
-        $cacheKey = 'spotify-track:' . hash('sha256', mb_strtolower($artist . '|' . $title));
+        $title = Str::squish($title);
+        $artist = Str::squish($artist);
+        $cacheKey = 'spotify-track-match:' . hash('sha256', mb_strtolower($artist . '|' . $title));
 
         return Cache::remember($cacheKey, now()->addDay(), function () use ($title, $artist): ?string {
             $tracks = $this->get('search', [
                 'q' => $artist . ' ' . $title,
                 'type' => 'track',
-                'limit' => 1,
+                'limit' => 5,
             ])->json('tracks.items', []);
 
-            return $tracks[0]['id'] ?? null;
+            return collect($tracks)->first(fn (array $track): bool => ($track['is_playable'] ?? true)
+                && mb_strtolower(Str::squish($track['name'] ?? '')) === mb_strtolower($title)
+                && collect($track['artists'] ?? [])->contains(fn (array $credit): bool => mb_strtolower(Str::squish($credit['name'])) === mb_strtolower($artist)))['id'] ?? null;
         });
     }
 

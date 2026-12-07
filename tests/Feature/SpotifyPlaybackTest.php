@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\SpotifyConnection;
+use App\Services\SpotifyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class SpotifyPlaybackTest extends TestCase
@@ -43,7 +45,7 @@ class SpotifyPlaybackTest extends TestCase
             'scope' => 'streaming user-read-email user-read-private user-modify-playback-state',
         ])]);
         $this->withSession(['spotify_oauth' => ['state' => 'state', 'verifier' => 'verifier', 'expires_at' => now()->addMinute()->timestamp, 'playback' => true]])
-            ->get('/spotify/callback?state=state&code=code')->assertRedirect('/discover');
+            ->get('/spotify/callback?state=state&code=code')->assertRedirect('/discover')->assertCookie('spotify_playback');
 
         $connection = SpotifyConnection::find(1);
         $this->assertNotEmpty($connection->playback_key);
@@ -61,10 +63,35 @@ class SpotifyPlaybackTest extends TestCase
         $this->connection();
         $this->flushSession();
 
-        $this->withUnencryptedCookie('spotify_playback', 'browser-key')
+        $this->withCookie('spotify_playback', 'browser-key')
+            ->withCredentials()
             ->postJson('/spotify/playback/token')
             ->assertOk()
             ->assertExactJson(['access_token' => 'private-access']);
+    }
+
+    public function test_invalid_or_unencrypted_playback_cookies_do_not_grant_access(): void
+    {
+        $this->connection();
+        $this->withCookie('spotify_playback', 'wrong-key')->withCredentials()
+            ->postJson('/spotify/playback/token')->assertForbidden();
+        $this->withUnencryptedCookie('spotify_playback', 'browser-key')
+            ->postJson('/spotify/playback/token')->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_playback_cookies_are_revoked_by_disconnect_and_a_new_connection(): void
+    {
+        $connection = $this->connection();
+        $this->withCookie('spotify_playback', 'browser-key')->withCredentials()
+            ->postJson('/spotify/playback/token')->assertOk();
+
+        $this->delete('/spotify/disconnect')->assertRedirect('/')->assertCookieExpired('spotify_playback');
+        $this->postJson('/spotify/playback/token')->assertForbidden();
+
+        $connection->update(['access_token' => 'new-access', 'playback_key' => 'new-browser-key']);
+        $this->postJson('/spotify/playback/token')->assertForbidden();
+        Http::assertNothingSent();
     }
 
     public function test_missing_scopes_do_not_grant_playback(): void
@@ -130,7 +157,7 @@ class SpotifyPlaybackTest extends TestCase
         $spotifyId = str_repeat('b', 22);
         Http::fake([
             'labs.api.listenbrainz.org/spotify-id-from-mbid/*' => Http::response([]),
-            'api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => [['id' => $spotifyId]]]]),
+            'api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => [['id' => $spotifyId, 'name' => 'Example track', 'artists' => [['name' => 'Example artist']]]]]]),
             'api.spotify.com/v1/me/player/play*' => Http::response('', 204),
         ]);
 
@@ -147,8 +174,80 @@ class SpotifyPlaybackTest extends TestCase
         Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://api.spotify.com/v1/search?')
             && $request['q'] === 'Example artist Example track'
             && $request['type'] === 'track'
-            && $request['limit'] == 1);
+            && $request['limit'] == 5);
         Http::assertSentCount(3);
+    }
+
+    public function test_search_skips_covers_and_other_versions_and_caches_a_matching_track(): void
+    {
+        $wrongId = str_repeat('a', 22);
+        $correctId = str_repeat('b', 22);
+        Http::fake(['api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => [
+            ['id' => $wrongId, 'name' => 'Example track', 'artists' => [['name' => 'Cover artist']]],
+            ['id' => $wrongId, 'name' => 'Example track - Live', 'artists' => [['name' => 'Example artist']]],
+            ['id' => $wrongId, 'name' => 'Example track - Remix', 'artists' => [['name' => 'Example artist']]],
+            ['id' => $wrongId, 'name' => 'Example track', 'artists' => [['name' => 'Example artist']], 'is_playable' => false],
+            ['id' => $correctId, 'name' => 'EXAMPLE  TRACK', 'artists' => [['name' => 'Example artist']]],
+        ]]])]);
+        $this->connection();
+        $spotify = app(SpotifyService::class);
+        $this->assertSame($correctId, $spotify->findTrackId(' Example track ', 'Example artist'));
+        $this->assertSame($correctId, $spotify->findTrackId('example track', 'example artist'));
+        Http::assertSentCount(1);
+    }
+
+    public function test_search_does_not_play_an_unmatched_cover(): void
+    {
+        $this->connection();
+        Http::fake([
+            'labs.api.listenbrainz.org/spotify-id-from-mbid/*' => Http::response([]),
+            'api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => [
+                ['id' => str_repeat('a', 22), 'name' => 'Example track', 'artists' => [['name' => 'Cover artist']]],
+            ]]]),
+        ]);
+        $this->withSession(['spotify_playback' => 'browser-key'])->postJson('/spotify/playback', [
+            'recording_mbid' => self::RECORDING,
+            'title' => 'Example track',
+            'artist' => 'Example artist',
+            'device_id' => 'device',
+        ])->assertNotFound();
+        Http::assertSentCount(2);
+    }
+
+    #[DataProvider('mappingFailures')]
+    public function test_mapping_failures_use_spotify_search_when_metadata_is_available(bool $connectionFailure, bool $metadataAvailable): void
+    {
+        $this->connection();
+        $spotifyId = str_repeat('b', 22);
+        Http::fake([
+            'labs.api.listenbrainz.org/spotify-id-from-mbid/*' => $connectionFailure ? Http::failedConnection() : Http::response([], 503),
+            'api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => [
+                ['id' => $spotifyId, 'name' => 'Example track', 'artists' => [['name' => 'Example artist']]],
+            ]]]),
+            'api.spotify.com/v1/me/player/play*' => Http::response('', 204),
+        ]);
+        $response = $this->withSession(['spotify_playback' => 'browser-key'])->postJson('/spotify/playback', [
+            'recording_mbid' => self::RECORDING,
+            ...($metadataAvailable ? ['title' => 'Example track', 'artist' => 'Example artist'] : []),
+            'device_id' => 'device',
+        ]);
+
+        if ($metadataAvailable) {
+            $response->assertOk()->assertExactJson(['spotify_id' => $spotifyId]);
+            Http::assertSentCount(3);
+        } else {
+            $response->assertStatus(503);
+            Http::assertSentCount(1);
+        }
+    }
+
+    public static function mappingFailures(): array
+    {
+        return [
+            'HTTP error' => [false, true],
+            'connection failure' => [true, true],
+            'no search metadata' => [false, false],
+        ];
     }
 
     public function test_unmapped_recordings_do_not_start_playback(): void

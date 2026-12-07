@@ -34,10 +34,21 @@ class SpotifyPlaybackController extends Controller
         ]);
 
         try {
-            $spotifyId = $validated['spotify_id'] ?? $music->getSpotifyId($validated['recording_mbid']);
+            $spotifyId = $validated['spotify_id'] ?? null;
+            $canSearch = filled($validated['title'] ?? null) && filled($validated['artist'] ?? null);
 
-            // ListenBrainz does not map every recording to Spotify, so retry using its track metadata.
-            if (! $spotifyId && filled($validated['title'] ?? null) && filled($validated['artist'] ?? null)) {
+            if (! $spotifyId) {
+                try {
+                    $spotifyId = $music->getSpotifyId($validated['recording_mbid']);
+                } catch (ConnectionException | RequestException | LockTimeoutException $exception) {
+                    if (! $canSearch) {
+                        throw $exception;
+                    }
+                }
+            }
+
+            // Search Spotify when the recording mapping is missing or unavailable.
+            if (! $spotifyId && $canSearch) {
                 $spotifyId = $spotify->findTrackId($validated['title'], $validated['artist']);
             }
 
