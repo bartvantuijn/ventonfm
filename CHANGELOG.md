@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.6](https://github.com/bartvantuijn/ventonfm/compare/v0.1.5...v0.1.6) (2026-07-12)
+
+* Fix discovery balance and Spotify playback matching
+* Respect reduced motion in discovery loader
+* Add general improvements
+
 ## [0.1.5](https://github.com/bartvantuijn/ventonfm/compare/v0.1.4...v0.1.5) (2026-07-12)
 
 * Improve discovery feedback
