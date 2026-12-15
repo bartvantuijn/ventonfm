@@ -39,6 +39,7 @@ class SpotifyPlaybackController extends Controller
         ]);
 
         try {
+            $isPlaylist = array_key_exists('playlist', $validated);
             $playlist = $validated['playlist'] ?? [$validated];
             $spotifyIds = [];
             $unavailable = [];
@@ -69,10 +70,18 @@ class SpotifyPlaybackController extends Controller
             }
 
             if (! $spotifyIds) {
+                if (! $isPlaylist) {
+                    return response()->json(['message' => 'This recording could not be found on Spotify. Try the Spotify link.'], 404);
+                }
+
                 return response()->json(['message' => 'No playable Spotify matches were found.', 'unavailable' => $unavailable], 404);
             }
 
             $spotify->play($spotifyIds, $validated['device_id']);
+
+            if (! $isPlaylist) {
+                return response()->json(['spotify_id' => $spotifyIds[0]]);
+            }
 
             return response()->json(['spotify_id' => $spotifyIds[0], 'spotify_ids' => $spotifyIds, 'unavailable' => $unavailable]);
         } catch (ConnectionException | RequestException | LockTimeoutException) {
