@@ -120,6 +120,33 @@ class DiscoveryController extends Controller
         return $fragment ? $view->fragment('suggestions') : $view;
     }
 
+    public function similar(Request $request, MusicDiscoveryService $music): View
+    {
+        $track = $request->validate([
+            'recording_mbid' => ['nullable', 'uuid', 'required_without_all:title,artist'],
+            'title' => ['nullable', 'string', 'max:2000', 'required_without:recording_mbid'],
+            'artist' => ['nullable', 'string', 'max:2000', 'required_without:recording_mbid'],
+        ]);
+
+        try {
+            if (empty($track['recording_mbid'])) {
+                $track = [...$track, ...($music->findRecording($track['title'], $track['artist']) ?? [])];
+            }
+
+            $tracks = filled($track['recording_mbid'] ?? null)
+                ? collect($music->getSimilarTracks($track))
+                : collect();
+        } catch (ConnectionException | RequestException | LockTimeoutException) {
+            $tracks = collect();
+        }
+
+        return view('discovery', [
+            'similarTrack' => $track,
+            'tracks' => $tracks,
+            'liked' => TrackFeedback::where('feedback', 'liked')->latest('updated_at')->get(),
+        ]);
+    }
+
     public function refresh(): RedirectResponse
     {
         Cache::forget('discovery.pool');

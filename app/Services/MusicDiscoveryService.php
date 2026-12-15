@@ -140,6 +140,33 @@ class MusicDiscoveryService
         return collect($candidates)->sortByDesc('score')->values()->all();
     }
 
+    public function getSimilarTracks(array $seed): array
+    {
+        $recordingId = $seed['recording_mbid'] ?? null;
+
+        if (! Str::isUuid($recordingId ?? '')) {
+            return [];
+        }
+
+        $recordings = $this->get('https://labs.api.listenbrainz.org/similar-recordings/json', [
+            'recording_mbids' => $recordingId,
+            'algorithm' => 'session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30_top_n_listeners_1000',
+        ]);
+
+        return collect($recordings)->sortByDesc('score')->unique('recording_mbid')->filter(function (array $recording) use ($recordingId): bool {
+            return Str::isUuid($recording['recording_mbid'] ?? '')
+                && $recording['recording_mbid'] !== $recordingId
+                && filled($recording['recording_name'] ?? null)
+                && filled($recording['artist_credit_name'] ?? null);
+        })->map(fn (array $recording): array => [
+            'recording_mbid' => $recording['recording_mbid'],
+            'artist_mbid' => $recording['artist_credit_mbids'][0] ?? null,
+            'title' => $recording['recording_name'],
+            'artist' => $recording['artist_credit_name'],
+            'cover_url' => $this->coverUrl($recording['caa_release_mbid'] ?? null),
+        ])->take(10)->values()->all();
+    }
+
     public function getSpotifyId(string $recordingId): ?string
     {
         $recordings = $this->get('https://labs.api.listenbrainz.org/spotify-id-from-mbid/json', [
