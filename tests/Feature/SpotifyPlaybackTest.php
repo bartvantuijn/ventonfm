@@ -145,6 +145,7 @@ class SpotifyPlaybackTest extends TestCase
                 ->push([['recording_mbid' => self::RECORDING, 'spotify_track_ids' => [$first]]])
                 ->push([])
                 ->push([['recording_mbid' => '40000000-0000-4000-8000-000000000004', 'spotify_track_ids' => [$second]]]),
+            'api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => []]]),
             'api.spotify.com/v1/me/player/play*' => Http::response('', 204),
         ]);
 

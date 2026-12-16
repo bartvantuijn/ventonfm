@@ -144,6 +144,7 @@ class DiscoveryController extends Controller
             'similarTrack' => $track,
             'tracks' => $tracks,
             'liked' => TrackFeedback::where('feedback', 'liked')->latest('updated_at')->get(),
+            'error' => null,
         ]);
     }
 
