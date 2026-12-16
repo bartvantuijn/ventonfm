@@ -61,7 +61,7 @@ class MusicDiscoveryTest extends TestCase
 
     public function test_favourites_and_recent_tracks_offer_a_similar_tracks_action(): void
     {
-        TrackFeedback::create($this->track() + ['track_key' => TrackFeedback::getTrackKey('Example track', 'Example artist'), 'feedback' => 'liked', 'cover_url' => 'https://example.test/cover.jpg']);
+        TrackFeedback::create([...$this->track(), 'track_key' => TrackFeedback::getTrackKey('Example track', 'Example artist'), 'feedback' => 'liked', 'cover_url' => 'https://example.test/cover.jpg']);
         Http::fake([
             'api.spotify.com/v1/me' => Http::response(['display_name' => 'Example listener']),
             'api.spotify.com/v1/me/player/recently-played*' => Http::response(['items' => [['played_at' => now()->toIso8601String(), 'track' => ['id' => str_repeat('a', 22), 'name' => 'Recent', 'artists' => [['name' => 'Artist']], 'album' => ['images' => []]]]]]),
