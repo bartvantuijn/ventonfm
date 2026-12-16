@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.7](https://github.com/bartvantuijn/ventonfm/compare/v0.1.6...v0.1.7) (2026-12-16)
+
+* Add similar track discovery and consecutive playback
+
 ## [0.1.6](https://github.com/bartvantuijn/ventonfm/compare/v0.1.5...v0.1.6) (2026-07-12)
 
 * Fix discovery balance and Spotify playback matching
