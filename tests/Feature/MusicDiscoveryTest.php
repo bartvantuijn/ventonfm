@@ -27,6 +27,51 @@ class MusicDiscoveryTest extends TestCase
         config(['services.spotify.client_id' => 'test-client']);
     }
 
+    public function test_similar_tracks_use_one_recording_without_the_discovery_pool_or_artist_fallback(): void
+    {
+        Cache::put('discovery.pool', ['old' => true]);
+        $seed = self::RECORDING;
+        $match = '40000000-0000-4000-8000-000000000004';
+        Http::fake([
+            'labs.api.listenbrainz.org/similar-recordings/*' => Http::response([
+                ['recording_mbid' => $seed, 'recording_name' => 'Seed', 'artist_credit_name' => 'Artist', 'score' => 100],
+                ['recording_mbid' => $match, 'recording_name' => 'Direct match', 'artist_credit_name' => 'Another artist', 'score' => 90],
+            ]),
+        ]);
+
+        $this->get('/discover/similar?recording_mbid=' . $seed . '&title=Seed&artist=Artist')
+            ->assertOk()
+            ->assertSee('Similar to Seed')
+            ->assertSee('Direct match')
+            ->assertDontSee('Seed</button>', false);
+
+        $this->assertTrue(Cache::has('discovery.pool'));
+        Http::assertSentCount(1);
+    }
+
+    public function test_similar_tracks_show_an_honest_empty_state_when_the_recording_has_no_direct_matches(): void
+    {
+        Http::fake(['labs.api.listenbrainz.org/similar-recordings/*' => Http::response([])]);
+
+        $this->get('/discover/similar?recording_mbid=' . self::RECORDING . '&title=Seed&artist=Artist')
+            ->assertOk()
+            ->assertSee('No similar tracks found')
+            ->assertDontSee('Inspired by');
+    }
+
+    public function test_favourites_and_recent_tracks_offer_a_similar_tracks_action(): void
+    {
+        TrackFeedback::create([...$this->track(), 'track_key' => TrackFeedback::getTrackKey('Example track', 'Example artist'), 'feedback' => 'liked', 'cover_url' => 'https://example.test/cover.jpg']);
+        Http::fake([
+            'api.spotify.com/v1/me' => Http::response(['display_name' => 'Example listener']),
+            'api.spotify.com/v1/me/player/recently-played*' => Http::response(['items' => [['played_at' => now()->toIso8601String(), 'track' => ['id' => str_repeat('a', 22), 'name' => 'Recent', 'artists' => [['name' => 'Artist']], 'album' => ['images' => []]]]]]),
+        ]);
+
+        $this->get('/likes')->assertOk()->assertSee('Find similar tracks');
+        $this->withSession(['spotify' => ['access_token' => 'private-token', 'expires_at' => now()->addHour()->timestamp]])
+            ->get('/?section=recent')->assertOk()->assertSee('Find similar tracks');
+    }
+
     public function test_discovery_works_without_spotify_or_a_listener_cookie(): void
     {
         $this->get('/discover?load=1')->assertOk()->assertSee('Start with something you love')->assertCookieMissing('ventonfm_listener');

@@ -104,6 +104,7 @@
                                 'number' => $loop->iteration,
                                 'metadata' => $metadata,
                                 'discover' => false,
+                                'similar' => in_array($section, ['recent', 'saved']),
                             ])
                         @else
                             <li>

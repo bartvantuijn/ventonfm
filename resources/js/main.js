@@ -231,6 +231,11 @@ $(document).ready(function () {
         }
 
         const $button = $(this);
+        const playlist = $button.closest('[data-similar-playlist]').attr('data-similar-playlist');
+        const playlistIndex = Number($button.data('playlist-index'));
+        const remainingTracks = playlist && Number.isInteger(playlistIndex)
+            ? JSON.parse(playlist).slice(playlistIndex)
+            : null;
         $button.prop('disabled', true);
         $('#player-message').text('Connecting to Spotify…');
 
@@ -249,12 +254,13 @@ $(document).ready(function () {
                         ...($button.data('spotify') ? { spotify_id: $button.data('spotify') } : { recording_mbid: $button.data('recording') }),
                         title: $button.data('title'),
                         artist: $button.data('artist'),
+                        ...(remainingTracks ? { playlist: remainingTracks } : {}),
                         device_id: deviceId,
                     },
                 });
             })
-            .done(function () {
-                $('#player-message').text('');
+            .done(function (result) {
+                $('#player-message').text(result.unavailable?.length ? `Unavailable on Spotify: ${result.unavailable.join(', ')}` : '');
             })
             .fail(function (error) {
                 if (error.status === 403) {

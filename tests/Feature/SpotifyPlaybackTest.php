@@ -135,6 +135,35 @@ class SpotifyPlaybackTest extends TestCase
         $this->postJson('/spotify/playback/token')->assertForbidden();
     }
 
+    public function test_similar_playlist_starts_at_the_clicked_track_and_skips_unavailable_matches(): void
+    {
+        $this->connection();
+        $first = str_repeat('a', 22);
+        $second = str_repeat('b', 22);
+        Http::fake([
+            'labs.api.listenbrainz.org/spotify-id-from-mbid/*' => Http::sequence()
+                ->push([['recording_mbid' => self::RECORDING, 'spotify_track_ids' => [$first]]])
+                ->push([])
+                ->push([['recording_mbid' => '40000000-0000-4000-8000-000000000004', 'spotify_track_ids' => [$second]]]),
+            'api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => []]]),
+            'api.spotify.com/v1/me/player/play*' => Http::response('', 204),
+        ]);
+
+        $response = $this->withSession(['spotify_playback' => 'browser-key'])->postJson('/spotify/playback', [
+            'recording_mbid' => self::RECORDING,
+            'device_id' => 'device',
+            'playlist' => [
+                ['recording_mbid' => self::RECORDING, 'title' => 'First', 'artist' => 'Artist'],
+                ['recording_mbid' => '30000000-0000-4000-8000-000000000003', 'title' => 'Unavailable', 'artist' => 'Artist'],
+                ['recording_mbid' => '40000000-0000-4000-8000-000000000004', 'title' => 'Third', 'artist' => 'Artist'],
+            ],
+        ])->assertOk();
+
+        $response->assertJsonPath('spotify_ids', [$first, $second])->assertJsonPath('unavailable', ['Unavailable']);
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.spotify.com/v1/me/player/play?device_id=device'
+            && $request['uris'] === ['spotify:track:' . $first, 'spotify:track:' . $second]);
+    }
+
     public function test_play_resolves_the_recording_and_targets_only_the_requested_device(): void
     {
         $this->connection();
