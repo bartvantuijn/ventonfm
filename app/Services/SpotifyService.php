@@ -153,12 +153,12 @@ class SpotifyService
         return $this->getConnection()->access_token;
     }
 
-    public function play(string $spotifyId, string $deviceId): void
+    public function play(array $spotifyIds, string $deviceId): void
     {
         Http::withToken($this->playbackToken())
             ->timeout(15)
             ->put('https://api.spotify.com/v1/me/player/play?' . http_build_query(['device_id' => $deviceId]), [
-                'uris' => ['spotify:track:' . $spotifyId],
+                'uris' => collect($spotifyIds)->map(fn (string $spotifyId): string => 'spotify:track:' . $spotifyId)->all(),
             ])->throw();
     }
 

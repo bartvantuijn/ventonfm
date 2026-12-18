@@ -37,7 +37,7 @@
         @else
             <ul class="results">
                 @foreach ($liked as $track)
-                    @include('partials.track', ['discover' => false])
+                    @include('partials.track', ['discover' => false, 'similar' => true])
                 @endforeach
             </ul>
         @endif
