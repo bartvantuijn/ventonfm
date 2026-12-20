@@ -59,15 +59,33 @@ class MusicDiscoveryTest extends TestCase
             ->assertDontSee('Inspired by');
     }
 
-    public function test_favourites_and_recent_tracks_offer_a_similar_tracks_action(): void
+    public function test_similar_tracks_distinguish_unmatched_recordings_and_source_errors(): void
+    {
+        Http::fake(['labs.api.listenbrainz.org/recording-search/*' => Http::response([])]);
+        $this->get('/discover/similar?title=Unknown&artist=Artist')
+            ->assertOk()
+            ->assertSee('This track could not be matched')
+            ->assertDontSee('No similar tracks found');
+
+        Http::fake(['labs.api.listenbrainz.org/similar-recordings/*' => Http::response([], 503)]);
+        $this->get('/discover/similar?recording_mbid=40000000-0000-4000-8000-000000000004&title=Seed&artist=Artist')
+            ->assertOk()
+            ->assertSee('Similar tracks are temporarily unavailable')
+            ->assertDontSee('No similar tracks found');
+    }
+
+    public function test_favourites_and_spotify_track_rows_offer_a_similar_tracks_action(): void
     {
         TrackFeedback::create([...$this->track(), 'track_key' => TrackFeedback::getTrackKey('Example track', 'Example artist'), 'feedback' => 'liked', 'cover_url' => 'https://example.test/cover.jpg']);
         Http::fake([
             'api.spotify.com/v1/me' => Http::response(['display_name' => 'Example listener']),
+            'api.spotify.com/v1/me/top/tracks*' => Http::response(['items' => [['id' => str_repeat('b', 22), 'name' => 'Top track', 'artists' => [['name' => 'Artist']], 'album' => ['images' => []]]]]),
             'api.spotify.com/v1/me/player/recently-played*' => Http::response(['items' => [['played_at' => now()->toIso8601String(), 'track' => ['id' => str_repeat('a', 22), 'name' => 'Recent', 'artists' => [['name' => 'Artist']], 'album' => ['images' => []]]]]]),
         ]);
 
         $this->get('/likes')->assertOk()->assertSee('Find similar tracks');
+        $this->withSession(['spotify' => ['access_token' => 'private-token', 'expires_at' => now()->addHour()->timestamp]])
+            ->get('/')->assertOk()->assertSee('Find similar tracks');
         $this->withSession(['spotify' => ['access_token' => 'private-token', 'expires_at' => now()->addHour()->timestamp]])
             ->get('/?section=recent')->assertOk()->assertSee('Find similar tracks');
     }
@@ -373,21 +391,21 @@ class MusicDiscoveryTest extends TestCase
         $this->assertSame('Example track', $tracks[0]['title']);
     }
 
-    public function test_results_alternate_starting_tracks_even_when_one_source_dominates_the_pool(): void
+    public function test_results_limit_a_dominant_seed_and_show_fewer_varied_tracks(): void
     {
         $tracks = [];
 
-        foreach (['First favourite', 'Second favourite', 'Third favourite'] as $seed) {
-            for ($i = 0; $i < 20; $i++) {
-                $tracks[] = [...$this->track(), 'recording_mbid' => sprintf('20000000-0000-4000-8000-%012d', count($tracks) + 1), 'title' => $seed . $i, 'artist' => 'Artist ' . count($tracks), 'seeds' => [$seed]];
-            }
+        for ($i = 0; $i < 64; $i++) {
+            $tracks[] = [...$this->track(), 'recording_mbid' => sprintf('20000000-0000-4000-8000-%012d', $i + 1), 'title' => 'Dominant ' . $i, 'artist' => 'Artist ' . $i, 'seeds' => ['Dominant favourite']];
         }
 
+        $tracks[] = [...$this->track(), 'recording_mbid' => '20000000-0000-4000-8000-000000000999', 'title' => 'Alternative', 'artist' => 'Alternative artist', 'seeds' => ['Alternative favourite']];
         Cache::put('discovery.pool', ['tracks' => $tracks, 'known' => [], 'has_seeds' => true, 'error' => null]);
+
         $this->get('/discover')->assertOk()->assertViewHas('tracks', function ($tracks): bool {
-            $this->assertCount(10, $tracks);
-            $this->assertSame(['First favourite', 'Second favourite', 'Third favourite'], $tracks->take(3)->pluck('inspired_by')->all());
-            $this->assertSame([4, 3, 3], $tracks->groupBy(fn ($track) => $track['seeds'][0])->map->count()->values()->all());
+            $this->assertCount(4, $tracks);
+            $this->assertSame(3, $tracks->where('inspired_by', 'Dominant favourite')->count());
+            $this->assertSame(1, $tracks->where('inspired_by', 'Alternative favourite')->count());
 
             return true;
         });
@@ -469,24 +487,13 @@ class MusicDiscoveryTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_unavailable_artists_do_not_use_up_the_fallback_sources(): void
+    public function test_artist_radio_fallback_stops_after_three_attempts(): void
     {
-        Http::fake(function (Request $request) {
-            if (str_contains($request->url(), '/ws/2/artist/')) {
-                return Http::response(['artists' => str_contains($request['query'], 'Available artist') ? [['id' => self::ARTIST, 'name' => 'Available artist']] : []]);
-            }
+        Http::fake(['musicbrainz.org/ws/2/artist/*' => Http::response(['artists' => []])]);
+        $seeds = collect(['Unknown one', 'Unknown two', 'Unknown three', 'Unknown four'])->map(fn ($artist): array => ['recording_mbid' => null, 'title' => 'Favourite', 'artist' => $artist, 'weight' => 1])->all();
 
-            if (str_contains($request->url(), '/lb-radio/artist/')) {
-                return Http::response([self::ARTIST => [['recording_mbid' => self::RECORDING]]]);
-            }
-
-            return Http::response([self::RECORDING => ['recording' => ['name' => 'New discovery'], 'artist' => ['name' => 'Suggested artist']]]);
-        });
-        $seeds = collect(['Unknown one', 'Unknown two', 'Unknown three', 'Available artist'])->map(fn ($artist): array => ['recording_mbid' => null, 'title' => 'Favourite', 'artist' => $artist, 'weight' => 1])->all();
-        $tracks = app(MusicDiscoveryService::class)->getRecommendations($seeds, []);
-        $this->assertCount(1, $tracks);
-        $this->assertSame('New discovery', $tracks[0]['title']);
-        $this->assertSame(['Favourite — Available artist'], $tracks[0]['seeds']);
+        $this->assertSame([], app(MusicDiscoveryService::class)->getRecommendations($seeds, []));
+        Http::assertSentCount(3);
     }
 
     private function track(): array

@@ -17,6 +17,16 @@
                 @endforeach
             </ul>
             <p class="hint source">Play a track to continue through the available matches below it.</p>
+        @elseif ($similarError)
+            <section class="empty-state discovery-empty">
+                <h2>Similar tracks are temporarily unavailable</h2>
+                <p>Try again later. No other recommendation source was used.</p>
+            </section>
+        @elseif ($unmatched)
+            <section class="empty-state discovery-empty">
+                <h2>This track could not be matched</h2>
+                <p>We could not match this recording for direct similar tracks.</p>
+            </section>
         @else
             <section class="empty-state discovery-empty">
                 <h2>No similar tracks found</h2>

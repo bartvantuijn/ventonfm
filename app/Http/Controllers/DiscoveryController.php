@@ -75,6 +75,7 @@ class DiscoveryController extends Controller
         $seedNames = $suggestions->pluck('seeds')->flatten()->unique();
         $selected = collect();
         $artistCounts = [];
+        $seedCounts = [];
 
         while ($selected->count() < 10) {
             $previousCount = $selected->count();
@@ -82,12 +83,14 @@ class DiscoveryController extends Controller
             foreach ($seedNames as $seed) {
                 $track = $suggestions->first(fn (array $track): bool => in_array($seed, $track['seeds'], true)
                     && ! $selected->contains('recording_mbid', $track['recording_mbid'])
-                    && ($artistCounts[mb_strtolower($track['primary_artist'] ?? $track['artist'])] ?? 0) < 2);
+                    && ($artistCounts[mb_strtolower($track['primary_artist'] ?? $track['artist'])] ?? 0) < 2
+                    && ($seedCounts[$seed] ?? 0) < 3);
 
                 if ($track) {
                     $selected->push([...$track, 'inspired_by' => $seed]);
                     $artist = mb_strtolower($track['primary_artist'] ?? $track['artist']);
                     $artistCounts[$artist] = ($artistCounts[$artist] ?? 0) + 1;
+                    $seedCounts[$seed] = ($seedCounts[$seed] ?? 0) + 1;
                 }
 
                 if ($selected->count() === 10) {
@@ -128,21 +131,29 @@ class DiscoveryController extends Controller
             'artist' => ['nullable', 'string', 'max:2000', 'required_without:recording_mbid'],
         ]);
 
+        $similarError = false;
+        $unmatched = false;
+
         try {
             if (empty($track['recording_mbid'])) {
-                $track = [...$track, ...($music->findRecording($track['title'], $track['artist']) ?? [])];
+                $recording = $music->findRecording($track['title'], $track['artist']);
+                $unmatched = empty($recording['recording_mbid']);
+                $track = [...$track, ...($recording ?? [])];
             }
 
-            $tracks = filled($track['recording_mbid'] ?? null)
+            $tracks = ! $unmatched && filled($track['recording_mbid'] ?? null)
                 ? collect($music->getSimilarTracks($track))
                 : collect();
         } catch (ConnectionException | RequestException | LockTimeoutException) {
             $tracks = collect();
+            $similarError = true;
         }
 
         return view('discovery', [
             'similarTrack' => $track,
             'tracks' => $tracks,
+            'similarError' => $similarError,
+            'unmatched' => $unmatched,
             'liked' => TrackFeedback::where('feedback', 'liked')->latest('updated_at')->get(),
             'error' => null,
         ]);
