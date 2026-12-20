@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.8](https://github.com/bartvantuijn/ventonfm/compare/v0.1.7...v0.1.8) (2026-20-12)
+
+* Improve discovery recommendations
+* Add general improvements
+
 ## [0.1.7](https://github.com/bartvantuijn/ventonfm/compare/v0.1.6...v0.1.7) (2026-18-12)
 
 * Add similar track discovery

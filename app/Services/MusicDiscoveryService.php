@@ -105,15 +105,9 @@ class MusicDiscoveryService
         $fallbackSeeds = collect($seeds)->filter(fn (array $seed): bool => ($seedCounts[$seed['title'] . ' — ' . $seed['artist']] ?? 0) < 10)
             ->sortBy(fn (array $seed): int => $seedCounts[$seed['title'] . ' — ' . $seed['artist']] ?? 0)
             ->unique(fn (array $seed): string => mb_strtolower($seed['artist']));
-        $fallbackCount = 0;
-
-        foreach ($fallbackSeeds as $seed) {
+        foreach ($fallbackSeeds->take(3) as $seed) {
             try {
                 $related = array_diff_key($this->getArtistRecommendations($seed), array_fill_keys($excluded, true));
-
-                if ($related) {
-                    $fallbackCount++;
-                }
 
                 foreach ($related as $recordingId => $track) {
                     $candidates[$recordingId] ??= [...$track, 'score' => 0, 'seeds' => []];
@@ -128,9 +122,6 @@ class MusicDiscoveryService
                 $error = $exception;
             }
 
-            if ($fallbackCount === 3) {
-                break;
-            }
         }
 
         if (! $candidates && $error) {
