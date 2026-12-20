@@ -313,7 +313,7 @@ class MusicDiscoveryTest extends TestCase
     {
         $tracks = [];
         for ($i = 1; $i <= 15; $i++) {
-            $tracks[] = [...$this->track(), 'recording_mbid' => sprintf('20000000-0000-4000-8000-%012d', $i), 'title' => 'Suggestion ' . $i, 'artist' => 'Artist ' . intdiv($i, 3), 'seeds' => ['Favourite']];
+            $tracks[] = [...$this->track(), 'recording_mbid' => sprintf('20000000-0000-4000-8000-%012d', $i), 'title' => 'Suggestion ' . $i, 'artist' => 'Artist ' . intdiv($i, 3), 'seeds' => ['Favourite ' . $i]];
         }
         Cache::put('discovery.pool', ['tracks' => $tracks, 'known' => [], 'has_seeds' => true, 'error' => null]);
         $response = $this->get('/discover');
@@ -411,7 +411,7 @@ class MusicDiscoveryTest extends TestCase
         });
     }
 
-    public function test_spotify_can_fill_a_batch_without_likes_or_recording_matches(): void
+    public function test_spotify_fallback_respects_the_visible_source_limit(): void
     {
         $ids = array_map(fn ($i) => sprintf('50000000-0000-4000-8000-%012d', $i), range(1, 20));
         $metadata = [];
@@ -431,7 +431,7 @@ class MusicDiscoveryTest extends TestCase
         ]);
 
         $this->withSession(['spotify' => ['access_token' => 'private-token', 'expires_at' => now()->addHour()->timestamp]])
-            ->get('/discover?load=1')->assertOk()->assertViewHas('tracks', fn ($tracks): bool => $tracks->count() === 10);
+            ->get('/discover?load=1')->assertOk()->assertViewHas('tracks', fn ($tracks): bool => $tracks->count() === 3);
         $this->assertDatabaseCount('track_feedback', 0);
     }
 
