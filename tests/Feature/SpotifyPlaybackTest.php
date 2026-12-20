@@ -225,6 +225,20 @@ class SpotifyPlaybackTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_search_skips_short_exact_matches(): void
+    {
+        $shortId = str_repeat('a', 22);
+        $correctId = str_repeat('b', 22);
+        Http::fake(['api.spotify.com/v1/search*' => Http::response(['tracks' => ['items' => [
+            ['id' => $shortId, 'name' => 'Example track', 'artists' => [['name' => 'Example artist']], 'is_playable' => true, 'duration_ms' => 20000],
+            ['id' => $correctId, 'name' => 'Example track', 'artists' => [['name' => 'Example artist']], 'is_playable' => true, 'duration_ms' => 180000],
+        ]]])]);
+        $this->connection();
+
+        $this->assertSame($correctId, app(SpotifyService::class)->findTrackId('Example track', 'Example artist'));
+        Http::assertSentCount(1);
+    }
+
     public function test_search_does_not_play_an_unmatched_cover(): void
     {
         $this->connection();
