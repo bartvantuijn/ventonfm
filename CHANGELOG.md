@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.9](https://github.com/bartvantuijn/ventonfm/compare/v0.1.8...v0.1.9) (2026-20-12)
+
+* Avoid short Spotify matches
+* Add general improvements
+
 ## [0.1.8](https://github.com/bartvantuijn/ventonfm/compare/v0.1.7...v0.1.8) (2026-20-12)
 
 * Improve discovery recommendations
