@@ -126,6 +126,7 @@ class SpotifyService
             ])->json('tracks.items', []);
 
             return collect($tracks)->first(fn (array $track): bool => ($track['is_playable'] ?? true)
+                && (! isset($track['duration_ms']) || (is_int($track['duration_ms']) && $track['duration_ms'] >= 30000))
                 && mb_strtolower(Str::squish($track['name'] ?? '')) === mb_strtolower($title)
                 && collect($track['artists'] ?? [])->contains(fn (array $credit): bool => mb_strtolower(Str::squish($credit['name'])) === mb_strtolower($artist)))['id'] ?? null;
         });
